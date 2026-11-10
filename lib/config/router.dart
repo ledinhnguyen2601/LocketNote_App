@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/camera_screen.dart';
+import '../screens/expense_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/main_home_screen.dart';
 import '../screens/permissions_screen.dart';
@@ -92,6 +93,17 @@ final routerProvider = Provider<GoRouter>((ref) {
               lng: extra['lng'] as double?,
               address: extra['address'] as String?,
             ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/expense/:id',
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: ExpenseDetailScreen(expenseId: id),
           );
         },
       ),

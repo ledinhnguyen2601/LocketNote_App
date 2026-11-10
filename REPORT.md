@@ -8,7 +8,7 @@
 - [x] S4: Permissions screen, location service, camera service & camera screen
 - [x] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
 - [x] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
-- [ ] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
+- [x] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
 - [ ] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
 - [ ] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
 - [ ] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
@@ -243,6 +243,31 @@
 - **How to test**:
   - Run `flutter test`.
   - Launch app: root route opens `MainHomeScreen`, switch between tabs, browse items grouped by day, filter categories, search, pull-to-refresh, tap shutter button to open camera.
+- **Known issues**: None.
+
+### Step S7: Expense Detail Screen, Edit, Soft Delete & Full-Screen Photo Viewer
+- **Date/Time**: 2026-11-11 03:40 (UTC+7)
+- **What was done**:
+  1. Built `PhotoViewerScreen` in `lib/screens/photo_viewer_screen.dart` strictly matching Part 2.12 g:
+     - Dimmed background (`Colors.black95`), `InteractiveViewer` with pinch-to-zoom (0.8x to 4.0x) and pan.
+     - Top bar with dismiss button, title, and photo sharing via `SharePlus` (`ShareParams(files: [XFile(...)])`).
+  2. Built `ExpenseDetailScreen` in `lib/screens/expense_detail_screen.dart` strictly matching Part 2.12 f:
+     - Watermarked photo card (260px height, radius 24) with tap interaction opening full-screen `PhotoViewerScreen`.
+     - Title, category chip, display amount formatted in VND with tabular figures.
+     - Full date/time formatting ("dd/MM/yyyy · HH:mm"), location with copy icon and toast feedback, optional notes.
+     - Detailed `SyncBadge` section with state-dependent explanation (synced, pending, syncing, or error details).
+     - "Sửa" action: bottom sheet allowing editing title, amount (using `MoneyField`), category, location, and note (photo cannot be modified per spec), saving changes with `syncStatus = 'pending'` and reloading.
+     - "Xóa" action: displays `ConfirmDialog` warning "Khoản chi này sẽ bị xóa khỏi nhật ký và dữ liệu đám mây.", marks soft delete (`deleted = true`, `syncStatus = 'pending'`), and navigates back with toast confirmation.
+  3. Added `/expense/:id` route in `lib/config/router.dart`.
+  4. Verified `flutter analyze` (0 issues) and `flutter test` (all 18 tests passed).
+- **Files created/changed**:
+  - `lib/screens/photo_viewer_screen.dart`
+  - `lib/screens/expense_detail_screen.dart`
+  - `lib/config/router.dart`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter test`.
+  - Tap any expense tile to navigate to `/expense/<id>`, tap the image to zoom and pan or share, tap "Sửa" to edit details, or tap "Xóa" to verify the confirmation dialog and soft delete.
 - **Known issues**: None.
 
 ---
