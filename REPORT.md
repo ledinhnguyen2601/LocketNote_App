@@ -3,7 +3,7 @@
 ## Checklist
 - [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
 - [x] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
-- [ ] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
+- [x] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
 - [ ] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
 - [ ] S4: Permissions screen, location service, camera service & camera screen
 - [ ] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
@@ -104,6 +104,38 @@
 - **How to test**:
   - Run `flutter test` to verify widget rendering and formatting logic.
   - Run the app to view the interactive Widget Gallery with live light/dark toggle and widget interactions.
+- **Known issues**: None.
+
+### Step S2: Models, SQLite DB & Migrations, Repository, Settings Store, Utils & Tests
+- **Date/Time**: 2026-11-11 03:18 (UTC+7)
+- **What was done**:
+  1. Implemented `Expense` model in `lib/models/expense.dart` matching all fields from Part 4.1: UUID v4 id, title, amountVnd (integer), category, note, takenAt (UTC ms), lat/lng, address, localImagePath, localThumbPath, imageUrl, imageDeleteUrl, thumbUrl, syncStatus, retryCount, lastError, deleted, createdAt, updatedAt. Included `toMap()`/`fromMap()` for SQLite and `toFirestoreMap()` (strictly excluding local paths).
+  2. Implemented `AppSettings` model and `PhotoQuality` enum in `lib/models/app_settings.dart` with quality levels (Tiết kiệm: 960px/q60, Cân bằng: 1280px/q70, Cao: 1600px/q80).
+  3. Created `LocalDb` in `lib/data/local_db.dart` (SQLite table `expenses`, DB version 1, indices on `takenAt`, `syncStatus`, `category`, and migration hooks).
+  4. Implemented `ExpenseRepository` in `lib/data/expense_repository.dart` covering CRUD, soft delete, hard delete, paginated month queries (50 per page), today queries, sync queue queries, `resetStuckSyncing()` (resetting 'syncing' to 'pending' on startup per 4.4), and direct local SQL aggregation queries (month total, category breakdown, daily breakdown, top 3 expenses, percentage comparison with last month).
+  5. Implemented `SettingsStore` in `lib/data/settings_store.dart` with Riverpod notifier persisting settings to SharedPreferences.
+  6. Implemented `AppDateFormat` in `lib/utils/date_format.dart` for Vietnamese date formatting, watermark formatting ("dd/MM/yyyy · HH:mm"), and local month boundaries in UTC ms.
+  7. Implemented `Validators` in `lib/utils/validators.dart` for title, amount (> 0 and <= 999.999.999), note, and takenAt.
+  8. Created unit test suites in `test/unit/`:
+     - `validators_test.dart`
+     - `expense_model_test.dart`
+     - `date_format_test.dart`
+     - `month_aggregation_test.dart`
+  9. Executed `flutter test` (all 17 tests passed) and `flutter analyze` (0 issues).
+- **Files created/changed**:
+  - `lib/models/expense.dart`
+  - `lib/models/app_settings.dart`
+  - `lib/data/local_db.dart`
+  - `lib/data/expense_repository.dart`
+  - `lib/data/settings_store.dart`
+  - `lib/utils/date_format.dart`
+  - `lib/utils/validators.dart`
+  - `test/unit/validators_test.dart`
+  - `test/unit/expense_model_test.dart`
+  - `test/unit/date_format_test.dart`
+  - `test/unit/month_aggregation_test.dart`
+- **How to test**:
+  - Run `flutter test` (all 17 tests covering formatting, models, validators, and aggregation).
 - **Known issues**: None.
 
 ---
