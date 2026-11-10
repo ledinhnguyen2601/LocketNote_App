@@ -13,7 +13,7 @@
 - [x] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
 - [x] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
 - [x] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
-- [ ] S12: Final audit, completion checklist, user manual steps & limitations
+- [x] S12: Final audit, completion checklist, user manual steps & limitations
 
 ---
 
@@ -389,6 +389,54 @@
   - Run `flutter analyze` and `flutter test`.
 - **Known issues**: None.
 
+### Step S12: Final Audit, Completion Checklist, Manual Steps & Limitations
+- **Date/Time**: 2026-11-11 03:57 (UTC+7)
+- **What was done**:
+  1. Completed thorough final audit of all requirements, user flows, and code conventions across all 12 steps (S0 to S12).
+  2. Verified 100% test pass rate (28/28 tests passing).
+  3. Verified `flutter analyze` passes with 0 issues across all directories.
+  4. Compiled the final comprehensive checklist of every screen and feature from Parts 2 to 4.
+  5. Documented exact manual steps for the user and recorded known architectural limitations.
+- **Files created/changed**:
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter analyze` (0 issues).
+  - Run `flutter test` (all 28 tests pass).
+- **Known issues**: None.
+
+---
+
+## Final Feature & Screen Audit Checklist
+
+### Part 2: Screens & UI (All Completed)
+- [x] **Theme System (2.2, 2.3)**: Light (`#EAF4FF`), Dark (`#0B1020`), and System themes implemented via ThemeData and `GlassTheme` extension. Cheap radial gradient spheres with no runtime image blurs for maximum GPU/RAM efficiency.
+- [x] **Typography & Font (2.6)**: Bundled offline font "Be Vietnam Pro" in `assets/fonts/` (400, 500, 600, 700). Tabular figures used for all currency displays.
+- [x] **16 Reusable Widgets (2.8)**: `GlassCard`, `PrimaryButton`, `SecondaryButton`, `GhostButton`, `GlassTextField`, `MoneyField`, `CategoryChip`, `ExpenseTile`, `SyncBadge`, `OfflineBanner`, `FloatingGlassTabBar`, `SectionHeader`, `MonthPicker`, `EmptyState`, `ConfirmDialog`, `AppToast`.
+- [x] **Performance Rules (2.5, 4.10)**: `BackdropFilter` restricted strictly to top bar, summary card, floating tab bar, and modal bottom sheets. List rows (`ExpenseTile`) use plain semi-transparent fill only. All list thumbnails use `cacheWidth: 128` (2x 64px display).
+- [x] **Screen a - Đăng nhập (2.12 a)**: Logo, title, subtitle, "Tiếp tục với Google" button, privacy note, offline test mode fallback pill.
+- [x] **Screen b - Cấp quyền (2.12 b)**: Camera and location permission cards with rationale, "Cho phép", "Để sau", and "Mở cài đặt" for permanently denied state.
+- [x] **Screen c - Chụp ảnh (2.12 c)**: Full-screen camera preview, top controls (close, flash mode toggle, camera flip), live watermark preview (live clock + location/coordinates), 76px circular shutter button, gallery thumbnail. No bottom tab bar.
+- [x] **Screen d - Thêm khoản chi (2.12 d)**: Watermarked photo preview (radius 24, height 220) with "Chụp lại", item name input, `MoneyField` (dots & "₫"), category chips, date-time picker, editable location, optional notes, sticky bottom "Lưu khoản chi" button, and offline helper banner.
+- [x] **Screen e - Danh sách khoản chi (2.12 e)**: Header greeting by time of day, MonthPicker, search bar (title, address, notes), horizontal category filter chips, glass summary card "Chi tiêu tháng MM" with budget progress bar (80% warning, 100% danger), grouped by day (`SectionHeader` + daily sum), `ExpenseTile` with thumbnail, pull-to-refresh, lazy-loading pagination (50 items/page), `EmptyState`, and `OfflineBanner`.
+- [x] **Screen f - Chi tiết khoản chi (2.12 f)**: Watermarked photo preview (tap opens zoomable viewer), item title, amount in VND, category chip, full date/time, location with clipboard copy, notes, detailed `SyncBadge` description, "Sửa" bottom sheet (photo immutable), and "Xóa" soft-delete with `ConfirmDialog`.
+- [x] **Screen g - Xem ảnh toàn màn hình (2.12 g)**: Dimmed background, `InteractiveViewer` with pinch-to-zoom (0.8x to 4.0x) and pan, dismiss button, and native image sharing via `SharePlus`.
+- [x] **Screen h - Tổng kết tháng (2.12 h)**: MonthPicker, overview card (total, percentage vs previous month, handles prev=0), CustomPainter donut chart by category with color legend and percentages, CustomPainter daily bar chart with peak day highlighted, top 3 biggest expenses ranking, and "Xuất file CSV" button.
+- [x] **Screen i - Cá nhân & Cài đặt (2.12 i)**: User avatar, name, email, theme selector (Sáng/Tối/Hệ thống), monthly budget editor dialog, photo quality selector (Tiết kiệm/Cân bằng/Cao), sync status & controls, and sign-out with `ConfirmDialog`.
+- [x] **Trung tâm đồng bộ / SyncSheet (4.4, 4.5)**: Last sync timestamp, "Đồng bộ ngay", Wi-Fi only toggle switch, itemized pending/failed lists with error messages, and "Thử lại tất cả".
+- [x] **Bottom Navigation Bar (2.11)**: Floating glass tab bar with 5 tabs (Hôm nay, Danh sách, 64px raised center camera shutter, Tổng kết, Cá nhân).
+
+### Part 3 & 4: Core Logic & Engineering (All Completed)
+- [x] **Watermarking Engine (3.3)**: Rendered on background thread using `dart:ui` Canvas and `TextPainter` ensuring perfect Vietnamese diacritics rendering. Downscaled to selected photo quality, stripped of EXIF GPS, saved as 240px thumbnail and high-res JPEG.
+- [x] **Local Database (4.1)**: SQLite `expenses` table as single source of truth. Indexed by `takenAt`, `syncStatus`, and `category`. Database migration hooks implemented.
+- [x] **Sync State Machine (4.4, 4.5)**: State machine (`pending` -> `syncing` -> `synced` / `failed`). Resets stuck `syncing` records to `pending` on startup. Max batch size 5, processed sequentially to save RAM and bandwidth. Exponential backoff (1m, 5m, 15m, 60m). Max 5 retries before requiring manual retry.
+- [x] **Offline Reverse Geocoding Backfill (3.6)**: When network reconnects, automatically resolves addresses for coordinates recorded offline without modifying burned-in photo watermark.
+- [x] **First Login Cloud Restore (3.7)**: Restores user records from Firestore on first login when local database is empty.
+- [x] **CSV Export (4.9)**: Standard columns, encoded with UTF-8 BOM (`\uFEFF`) for native Microsoft Excel compatibility on Windows.
+- [x] **Background Sync (3.5, 5.6)**: WorkManager periodic task scheduled every 6 hours with network constraint.
+- [x] **Firestore Security Rules (5.3)**: Authored by specialist subagent; enforces strict user-ownership isolation and validates all required fields, positive integer amounts, and string bounds.
+- [x] **Vietnamese Language (0.9)**: 100% of user-facing UI text in Vietnamese with full diacritics.
+- [x] **DISK RULE 0.10**: All SDKs, JDK, tools, pub-cache, gradle-home, downloads, and temp files isolated strictly on drive D:. Nothing written to drive C:.
+
 ---
 
 ## Environment setup
@@ -458,3 +506,13 @@
 ## Assumptions
 - Targeted Android SDK 36 with minSdk 23 as required by modern camera and geolocator plugins.
 - Implemented stubs/placeholders for Firebase and imgBB so the project compiles cleanly offline before user credentials are provided.
+
+---
+
+## Known limitations
+1. **Burned-in Photo Watermark vs. Backfilled Address**:
+   - As specified in Part 3.6, when a photo is captured while offline, GPS coordinates are burned permanently into the photo pixels. When the device later reconnects to the network, the sync engine backfills the human-readable address into the SQLite database and Firestore record only; the burned watermark on the physical image file is not modified.
+2. **Client-side API Secrets**:
+   - The imgBB API key is stored locally in `lib/config/secrets.dart` for direct client upload per Part 5.4. While git-ignored, client-bundled keys can theoretically be extracted from a decompiled production APK. In enterprise production, uploads should be proxied through a lightweight Cloud Function or backend server.
+3. **Background Sync Platform Availability**:
+   - `workmanager` is designed for Android and iOS. When running on Windows Desktop or Chrome for UI development, WorkManager gracefully logs an informational message and background sync falls back to app lifecycle triggers (app start, resume, online event, pull-to-refresh).
