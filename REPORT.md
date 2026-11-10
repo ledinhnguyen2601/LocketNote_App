@@ -10,7 +10,7 @@
 - [x] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
 - [x] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
 - [x] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
-- [ ] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
+- [x] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
 - [ ] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
 - [ ] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
 - [ ] S12: Final audit, completion checklist, user manual steps & limitations
@@ -310,6 +310,32 @@
 - **How to test**:
   - Run `flutter test` (all 25 tests pass).
   - Open SyncSheet to inspect pending queue, toggle Wi-Fi only sync, or trigger "Đồng bộ ngay".
+- **Known issues**: None.
+
+### Step S9: Monthly Summary Screen, Custom Charts & CSV Export
+- **Date/Time**: 2026-11-11 03:50 (UTC+7)
+- **What was done**:
+  1. Built `SummaryScreen` in `lib/screens/summary_screen.dart` strictly matching Part 2.12 h & 4.8:
+     - MonthPicker allowing viewing and switching between months.
+     - Overview summary card with total monthly expenditure in VND (tabular figures) and percentage comparison versus last month ("Tăng/Giảm X.X% so với tháng trước", or "không có dữ liệu tháng trước" when previous is 0).
+     - Lightweight `CustomPainter` donut chart displaying category breakdown with clear color mapping, percentages, and total VND per category.
+     - Lightweight `CustomPainter` daily bar chart with peak spending day dynamically highlighted.
+     - Top 3 biggest expenses displaying rank badges, thumbnail (`cacheWidth: 128`), title, category, and price in VND.
+     - Bottom "Xuất file CSV" button.
+  2. Built `ExportService` in `lib/services/export_service.dart`:
+     - Standard columns: "Ngày giờ, Tên món, Số tiền, Danh mục, Địa điểm, Ghi chú, Link ảnh".
+     - Encoded with UTF-8 BOM prefix (`\uFEFF`) so Microsoft Excel natively displays Vietnamese diacritics without mojibake.
+     - Saves to local app cache and prompts native system share sheet via `SharePlus`.
+  3. Added comprehensive unit tests in `test/unit/csv_export_test.dart` verifying BOM prefix, Vietnamese column headers, and data formatting.
+  4. Verified `flutter analyze` (0 issues) and `flutter test` (all 28 tests passed).
+- **Files created/changed**:
+  - `lib/screens/summary_screen.dart`
+  - `lib/services/export_service.dart`
+  - `test/unit/csv_export_test.dart`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter test` (all 28 tests pass).
+  - Open "Tổng kết" tab on `MainHomeScreen`, verify monthly overview card, category donut chart, daily bar chart with highlighted peak, top 3 ranking, and tap "Xuất file CSV" to share.
 - **Known issues**: None.
 
 ---
