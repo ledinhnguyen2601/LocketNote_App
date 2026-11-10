@@ -2,7 +2,7 @@
 
 ## Checklist
 - [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
-- [ ] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
+- [x] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
 - [ ] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
 - [ ] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
 - [ ] S4: Permissions screen, location service, camera service & camera screen
@@ -52,6 +52,58 @@
 - **How to test**:
   - Run `$env:PUB_CACHE="D:\dev\pub-cache"; $env:GRADLE_USER_HOME="D:\dev\gradle-home"; flutter analyze` in `D:\LocketNote_App`.
   - Run `flutter test`.
+- **Known issues**: None.
+
+### Step S1: Liquid Glass Theme System & 16 Reusable Widgets
+- **Date/Time**: 2026-11-11 03:14 (UTC+7)
+- **What was done**:
+  1. Bundled offline Google Font **Be Vietnam Pro** (weights 400 Regular, 500 Medium, 600 SemiBold, 700 Bold) locally in `assets/fonts/` and registered it in `pubspec.yaml`.
+  2. Built comprehensive color tokens in `lib/theme/app_colors.dart` for light & dark modes with specific hex values and cheap GPU/RAM gradient blobs (Light: `#EAF4FF` + blobs; Dark: `#0B1020` + blobs).
+  3. Implemented `GlassTheme` extension for custom liquid glass recipes: white 14% fill (light) / white 8% fill (dark), backdrop blur sigma 20, 1px gradient border, soft shadow, and specialized `listRowFillColor` (plain semi-transparent fill without expensive BackdropFilter per rule 2.5).
+  4. Configured complete typography hierarchy in `lib/theme/text_styles.dart` with tabular figures for currency.
+  5. Implemented `GradientBackground` widget using lightweight layered `RadialGradient` spheres wrapped in `RepaintBoundary`.
+  6. Implemented all 16 reusable widgets specified in Part 2.8:
+     - `GlassCard`, `PrimaryButton`, `SecondaryButton`, `GhostButton`
+     - `GlassTextField`, `MoneyField` (auto-formatting VND with thousand dots & suffix "₫")
+     - `CategoryChip`, `ExpenseTile`, `SyncBadge` (synced, pending, syncing, failed)
+     - `OfflineBanner`, `FloatingGlassTabBar` (5 tabs with 64px raised center camera shutter)
+     - `SectionHeader`, `MonthPicker`, `EmptyState`, `ConfirmDialog`, `AppToast`
+  7. Implemented Riverpod `themeModeProvider` with persistent storage via SharedPreferences.
+  8. Created internal `WidgetGalleryScreen` in `lib/screens/widget_gallery_screen.dart` showcasing all 16 widgets in both light and dark themes.
+  9. Verified with `flutter analyze` (0 errors, 0 warnings) and unit/widget tests (all passed).
+- **Files created/changed**:
+  - `pubspec.yaml`
+  - `assets/fonts/BeVietnamPro-Regular.ttf`
+  - `assets/fonts/BeVietnamPro-Medium.ttf`
+  - `assets/fonts/BeVietnamPro-SemiBold.ttf`
+  - `assets/fonts/BeVietnamPro-Bold.ttf`
+  - `lib/theme/app_colors.dart`
+  - `lib/theme/glass_theme.dart`
+  - `lib/theme/text_styles.dart`
+  - `lib/theme/app_theme.dart`
+  - `lib/theme/theme_provider.dart`
+  - `lib/widgets/gradient_background.dart`
+  - `lib/widgets/glass_card.dart`
+  - `lib/widgets/buttons.dart`
+  - `lib/widgets/glass_text_field.dart`
+  - `lib/widgets/money_field.dart`
+  - `lib/widgets/category_chip.dart`
+  - `lib/widgets/sync_badge.dart`
+  - `lib/widgets/offline_banner.dart`
+  - `lib/widgets/expense_tile.dart`
+  - `lib/widgets/floating_glass_tab_bar.dart`
+  - `lib/widgets/section_header.dart`
+  - `lib/widgets/month_picker.dart`
+  - `lib/widgets/empty_state.dart`
+  - `lib/widgets/confirm_dialog.dart`
+  - `lib/widgets/app_toast.dart`
+  - `lib/screens/widget_gallery_screen.dart`
+  - `lib/utils/money_format.dart`
+  - `lib/app.dart`
+  - `test/widget_test.dart`
+- **How to test**:
+  - Run `flutter test` to verify widget rendering and formatting logic.
+  - Run the app to view the interactive Widget Gallery with live light/dark toggle and widget interactions.
 - **Known issues**: None.
 
 ---
