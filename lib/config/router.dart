@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/camera_screen.dart';
 import '../screens/login_screen.dart';
+import '../screens/main_home_screen.dart';
 import '../screens/permissions_screen.dart';
 import '../screens/widget_gallery_screen.dart';
 import '../services/auth_service.dart';
@@ -99,7 +100,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => buildPageWithTransition(
           context: context,
           state: state,
-          child: const WidgetGalleryScreen(), // Will be updated to MainHomeScreen in S6
+          child: const MainHomeScreen(),
         ),
       ),
       if (kDebugMode)

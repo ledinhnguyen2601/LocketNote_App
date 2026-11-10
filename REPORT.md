@@ -7,7 +7,7 @@
 - [x] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
 - [x] S4: Permissions screen, location service, camera service & camera screen
 - [x] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
-- [ ] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
+- [x] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
 - [ ] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
 - [ ] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
 - [ ] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
@@ -210,6 +210,39 @@
 - **How to test**:
   - Run `flutter test`.
   - Trigger camera capture or navigate to `/add-expense` with image path to test form validation, photo preview, and local SQLite persistence.
+- **Known issues**: None.
+
+### Step S6: Expense List Screen & Floating Glass Tab Bar
+- **Date/Time**: 2026-11-11 03:35 (UTC+7)
+- **What was done**:
+  1. Built `TodayScreen` in `lib/screens/today_screen.dart` displaying today's spending summary card, total VND, and today's itemized expense tiles.
+  2. Built `ExpenseListScreen` in `lib/screens/expense_list_screen.dart` matching Part 2.12 e:
+     - Header greeting according to hour ("Chào buổi sáng/chiều/tối, [Tên]!").
+     - Month navigation with `MonthPicker` (defaults to current month).
+     - Glass summary card "Chi tiêu tháng MM" with Display amount in VND, and a budget progress bar with warning yellow at 80% and danger red at 100%.
+     - Search bar for title, notes, and address.
+     - Horizontal category filter chips ("Tất cả", "Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác").
+     - Grouping expenses by day with `SectionHeader` displaying date and daily total amount.
+     - `ExpenseTile` for each item using plain semi-transparent fill (no heavy BackdropFilter in list rows per rule 2.5), thumbnail with `cacheWidth: 128` (rule 4.10), time, category, price, and `SyncBadge`.
+     - Pull-to-refresh (`RefreshIndicator`) and lazy loading pagination (50 items/page).
+     - EmptyState when empty ("Chưa có khoản chi nào" + button "Chụp món đồ đầu tiên").
+     - `OfflineBanner` shown when device is offline.
+  3. Built `MainHomeScreen` in `lib/screens/main_home_screen.dart` hosting an `IndexedStack` to preserve state across tabs (Hôm nay, Danh sách, Tổng kết, Cá nhân) and positioned `FloatingGlassTabBar` with 64px raised center camera shutter.
+  4. Created `ConnectivityService` with `isOnlineProvider` in `lib/services/connectivity_service.dart`.
+  5. Updated `lib/config/router.dart` so `/` loads `MainHomeScreen`.
+  6. Verified `flutter analyze` (0 issues) and `flutter test` (all 18 tests passed).
+- **Files created/changed**:
+  - `lib/screens/today_screen.dart`
+  - `lib/screens/expense_list_screen.dart`
+  - `lib/screens/summary_screen.dart`
+  - `lib/screens/settings_screen.dart`
+  - `lib/screens/main_home_screen.dart`
+  - `lib/services/connectivity_service.dart`
+  - `lib/config/router.dart`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter test`.
+  - Launch app: root route opens `MainHomeScreen`, switch between tabs, browse items grouped by day, filter categories, search, pull-to-refresh, tap shutter button to open camera.
 - **Known issues**: None.
 
 ---

@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../data/expense_repository.dart';
+import '../models/expense.dart';
+import '../theme/app_colors.dart';
+import '../theme/text_styles.dart';
+import '../utils/date_format.dart';
+import '../utils/money_format.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/expense_tile.dart';
+import '../widgets/glass_card.dart';
+import '../widgets/gradient_background.dart';
+import '../widgets/sync_badge.dart';
+
+class TodayScreen extends ConsumerStatefulWidget {
+  const TodayScreen({super.key});
+
+  @override
+  ConsumerState<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends ConsumerState<TodayScreen> {
+  final ExpenseRepository _repo = ExpenseRepository();
+  List<Expense> _todayExpenses = [];
+  bool _isLoading = true;
+  int _todayTotalVnd = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTodayExpenses();
+  }
+
+  Future<void> _loadTodayExpenses() async {
+    setState(() => _isLoading = true);
+    try {
+      final list = await _repo.getExpensesForToday();
+      int total = 0;
+      for (final item in list) {
+        total += item.amountVnd;
+      }
+      if (mounted) {
+        setState(() {
+          _todayExpenses = list;
+          _todayTotalVnd = total;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
+
+    return Scaffold(
+      extendBody: true,
+      body: GradientBackground(
+        child: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            onRefresh: _loadTodayExpenses,
+            child: ListView(
+              key: const PageStorageKey('today_screen_list'),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+              children: [
+                // Header
+                Text(
+                  'Hôm nay, $todayFormatted',
+                  style: AppTextStyles.title.copyWith(
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Today Summary Card
+                GlassCard(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tổng chi hôm nay',
+                        style: AppTextStyles.captionMedium.copyWith(
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        MoneyFormat.format(_todayTotalVnd),
+                        style: AppTextStyles.display.copyWith(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${_todayExpenses.length} khoản chi đã ghi',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                if (_isLoading)
+                  const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
+                else if (_todayExpenses.isEmpty)
+                  EmptyState(
+                    title: 'Hôm nay chưa có khoản chi nào',
+                    subtitle: 'Chụp hình món đồ vừa mua để thêm ngay vào nhật ký.',
+                    actionLabel: 'Chụp món đồ đầu tiên',
+                    onAction: () => context.push('/camera'),
+                  )
+                else ...[
+                  Text(
+                    'Các món đồ đã mua',
+                    style: AppTextStyles.captionMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._todayExpenses.map((exp) {
+                    return ExpenseTile(
+                      title: exp.title,
+                      amountVnd: exp.amountVnd,
+                      category: exp.category,
+                      timeFormatted: AppDateFormat.formatTime(exp.takenAt),
+                      localThumbPath: exp.localThumbPath,
+                      imageUrl: exp.imageUrl,
+                      syncState: SyncBadgeState.fromString(exp.syncStatus),
+                      onTap: () async {
+                        await context.push('/expense/${exp.id}');
+                        _loadTodayExpenses();
+                      },
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
