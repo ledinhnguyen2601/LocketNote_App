@@ -4,7 +4,7 @@
 - [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
 - [x] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
 - [x] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
-- [ ] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
+- [x] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
 - [ ] S4: Permissions screen, location service, camera service & camera screen
 - [ ] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
 - [ ] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
@@ -136,6 +136,27 @@
   - `test/unit/month_aggregation_test.dart`
 - **How to test**:
   - Run `flutter test` (all 17 tests covering formatting, models, validators, and aggregation).
+- **Known issues**: None.
+
+### Step S3: Google Sign-in / Firebase Auth, Login Screen & Auth Gate
+- **Date/Time**: 2026-11-11 03:22 (UTC+7)
+- **What was done**:
+  1. Implemented `AuthService` in `lib/services/auth_service.dart` providing Google Sign-in with Firebase Auth using `google_sign_in: 7.2.0` and `firebase_auth`.
+  2. Incorporated safe fallback handling: when Firebase configuration (`google-services.json`) is not yet provided by the user, the app automatically switches to an offline test user mode so all screens and features can be built, navigated, and tested without crashing.
+  3. Built `LoginScreen` in `lib/screens/login_screen.dart` strictly matching specs 2.12 a (liquid glass card, logo, title, subtitle, "Tiếp tục với Google" button, data privacy note, and a gentle status pill if in test mode).
+  4. Configured `GoRouter` in `lib/config/router.dart` with an Auth Gate redirecting unauthenticated users to `/login`, and configured smooth 300ms ease-out fade page transitions (2.13).
+  5. Updated `lib/app.dart` to use `MaterialApp.router`.
+  6. Added `auth_service_test.dart` and updated `widget_test.dart` to verify auth gate behavior (all 18 tests passed, `flutter analyze` 0 issues).
+- **Files created/changed**:
+  - `lib/services/auth_service.dart`
+  - `lib/screens/login_screen.dart`
+  - `lib/config/router.dart`
+  - `lib/app.dart`
+  - `test/unit/auth_service_test.dart`
+  - `test/widget_test.dart`
+- **How to test**:
+  - Run `flutter test`.
+  - In app preview/device, observe automatic redirection to `/login` with liquid glass UI, and sign in via the Google button.
 - **Known issues**: None.
 
 ---

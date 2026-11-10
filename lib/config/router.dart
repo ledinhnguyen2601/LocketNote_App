@@ -1,0 +1,98 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../screens/login_screen.dart';
+import '../screens/widget_gallery_screen.dart';
+import '../services/auth_service.dart';
+
+// Key for root navigator
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+CustomTransitionPage<T> buildPageWithTransition<T>({
+  required BuildContext context,
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<T>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 300),
+    reverseTransitionDuration: const Duration(milliseconds: 300),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
+      return FadeTransition(
+        opacity: curved,
+        child: child,
+      );
+    },
+  );
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final authService = ref.watch(authServiceProvider);
+
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    initialLocation: '/',
+    refreshListenable: _AuthListenable(authService),
+    redirect: (context, state) {
+      final isLoggedIn = authService.currentUser != null;
+      final isLoggingIn = state.matchedLocation == '/login';
+
+      if (!isLoggedIn && !isLoggingIn) {
+        return '/login';
+      }
+      if (isLoggedIn && isLoggingIn) {
+        return '/';
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: '/login',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const LoginScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const WidgetGalleryScreen(), // Will be updated to MainHomeScreen in S6
+        ),
+      ),
+      if (kDebugMode)
+        GoRoute(
+          path: '/gallery',
+          pageBuilder: (context, state) => buildPageWithTransition(
+            context: context,
+            state: state,
+            child: const WidgetGalleryScreen(),
+          ),
+        ),
+    ],
+  );
+});
+
+class _AuthListenable extends ChangeNotifier {
+  final AuthService _authService;
+  late final StreamSubscription<AppUser?> _subscription;
+
+  _AuthListenable(this._authService) {
+    _subscription = _authService.authStateChanges.listen((_) {
+      notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+

@@ -5,7 +5,7 @@ import 'package:locket_note/utils/money_format.dart';
 import 'package:locket_note/widgets/sync_badge.dart';
 
 void main() {
-  testWidgets('Widget Gallery loads and displays components', (WidgetTester tester) async {
+  testWidgets('App launches and redirects to LoginScreen with auth gate', (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: LocketNoteApp(),
@@ -13,9 +13,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Widget Gallery'), findsOneWidget);
-    expect(find.text('Typography Display 32'), findsOneWidget);
-    expect(find.text('Lưu khoản chi (Primary)'), findsOneWidget);
+    expect(find.textContaining('Chào mừng bạn đến với'), findsOneWidget);
+    expect(find.text('Tiếp tục với Google'), findsOneWidget);
+    expect(find.text('Dữ liệu của bạn được lưu an toàn và đồng bộ tự động.'), findsOneWidget);
   });
 
   test('MoneyFormat formatting and parsing tests', () {
