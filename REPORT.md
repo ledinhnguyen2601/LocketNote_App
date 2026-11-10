@@ -1,0 +1,125 @@
+# Locket Note - Progress Report
+
+## Checklist
+- [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
+- [ ] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
+- [ ] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
+- [ ] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
+- [ ] S4: Permissions screen, location service, camera service & camera screen
+- [ ] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
+- [ ] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
+- [ ] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
+- [ ] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
+- [ ] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
+- [ ] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
+- [ ] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
+- [ ] S12: Final audit, completion checklist, user manual steps & limitations
+
+---
+
+## Step Reports
+
+### Step S0: Environment Setup, Isolated Toolchains & Project Scaffold
+- **Date/Time**: 2026-11-11 03:03 (UTC+7)
+- **What was done**:
+  1. Strictly enforced DISK RULE 0.10: created and verified persistent directories on drive D:
+     - Downloads: `D:\dev\downloads`
+     - Temp: `D:\dev\temp`
+     - Pub cache: `D:\dev\pub-cache`
+     - Gradle home: `D:\dev\gradle-home`
+     - JDK: `D:\dev\jdk` (OpenJDK 17.0.21 Temurin)
+     - Android SDK: `D:\dev\android-sdk` (platform-tools, cmdline-tools 12.0, platforms;android-36, build-tools 36.0.0)
+     - Flutter SDK: `D:\dev\flutter` (v3.47.9 stable, Dart 3.13.7)
+  2. Configured user environment variables with `setx`: `PUB_CACHE`, `GRADLE_USER_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `JAVA_HOME`, and updated PATH.
+  3. Configured Flutter Android SDK path and JDK directory on D:, accepted all Android licenses, and verified `flutter doctor -v`.
+  4. Confirmed `C:\src` does not exist and all caches/SDKs reside exclusively on drive D:.
+  5. Initialized Git repository, configured `.gitignore` (ignoring `lib/config/secrets.dart`, `google-services.json`, keystores, etc.).
+  6. Created Flutter project in `D:\LocketNote_App`, added packages listed in Part 5.2 to `pubspec.yaml`, established folder structure 5.1, set Android permissions (Camera, Location, Internet, Network state), minSdk 23, and portrait orientation.
+  7. Verified with `flutter analyze` (0 issues) and `flutter test` (all passed).
+- **Files created/changed**:
+  - `SPEC.md`
+  - `REPORT.md`
+  - `.gitignore`
+  - `pubspec.yaml`
+  - `android/app/build.gradle.kts`
+  - `android/app/src/main/AndroidManifest.xml`
+  - `lib/app.dart`
+  - `lib/main.dart`
+  - `lib/config/secrets.example.dart`
+  - `lib/config/secrets.dart`
+  - `lib/config/constants.dart`
+  - `test/widget_test.dart`
+- **How to test**:
+  - Run `$env:PUB_CACHE="D:\dev\pub-cache"; $env:GRADLE_USER_HOME="D:\dev\gradle-home"; flutter analyze` in `D:\LocketNote_App`.
+  - Run `flutter test`.
+- **Known issues**: None.
+
+---
+
+## Environment setup
+- **Directories on Drive D**:
+  - Flutter SDK: `D:\dev\flutter`
+  - Android SDK: `D:\dev\android-sdk`
+  - JDK: `D:\dev\jdk`
+  - Pub Cache: `D:\dev\pub-cache`
+  - Gradle Home: `D:\dev\gradle-home`
+  - Temp: `D:\dev\temp`
+  - Downloads: `D:\dev\downloads`
+- **Output of `flutter doctor -v`**:
+```
+[!] Flutter (Channel stable, 3.47.9, on Microsoft Windows [Version 10.0.26300.9711], locale vi-VN)
+    • Flutter version 3.47.9 on channel stable at D:\dev\flutter
+    • Upstream repository https://github.com/flutter/flutter.git
+    • Framework revision c197ca5199 (12 days ago), 2026-10-29 10:10:20 -0400
+    • Engine revision 89c39edfdf
+    • Dart version 3.13.7
+    • DevTools version 2.60.0
+    • Feature flags: enable-web, enable-linux-desktop, enable-macos-desktop, enable-windows-desktop, enable-android, enable-ios, cli-animations, enable-native-assets, enable-record-use, enable-swift-package-manager, omit-legacy-version-file, enable-lldb-debugging, enable-uiscene-migration
+
+[√] Windows Version (Windows 11 or higher, 26H2, 2009)
+
+[√] Android toolchain - develop for Android devices (Android SDK version 36.0.0)
+    • Android SDK at D:\dev\android-sdk
+    • Emulator version unknown
+    • Platform android-36, build-tools 36.0.0
+    • Java binary at: D:\dev\jdk\bin\java
+      This JDK is specified in your Flutter configuration.
+    • Java version OpenJDK Runtime Environment Temurin-17.0.21+9 (build 17.0.21+9)
+    • All Android licenses accepted.
+
+[√] Chrome - develop for the web
+    • Chrome at C:\Program Files\Google\Chrome\Application\chrome.exe
+
+[!] Visual Studio - develop Windows apps (SQL Server Management Studio 22 22.7.2)
+    • Note: Not required for Android mobile app build target.
+
+[√] Connected device (3 available)
+    • Windows (desktop) • windows • windows-x64
+    • Chrome (web)      • chrome  • web-javascript
+    • Edge (web)        • edge    • web-javascript
+
+[√] Network resources
+    • All expected network resources are available.
+```
+
+---
+
+## Manual steps for the user
+1. **Firebase Configuration**:
+   - Create a Firebase Project on Firebase Console.
+   - Add an Android app with package name `com.locketnote.locket_note`.
+   - Download `google-services.json` and place it at `d:\LocketNote_App\android\app\google-services.json`.
+   - Enable **Authentication** (Google Sign-In provider) and add your SHA-1 key to Firebase console.
+   - Enable **Cloud Firestore** in production mode.
+2. **imgBB API Key**:
+   - Register at https://api.imgbb.com/ and obtain your free API key.
+   - Open `d:\LocketNote_App\lib\config\secrets.dart` and set `static const String imgbbApiKey = 'YOUR_KEY_HERE';`.
+   - *Security Note*: The imgBB API key bundled in the mobile app can be decompiled from the APK. In production, image upload requests should ideally proxy through a Cloud Function/backend server.
+3. **Windows Symlink / Developer Mode (Optional for Windows desktop runner)**:
+   - For Android device debugging/building, Developer Mode on Windows is not required. If running on Windows desktop, enable Developer Mode in Windows Settings (`ms-settings:developers`).
+
+---
+
+## Assumptions
+- Targeted Android SDK 36 with minSdk 23 as required by modern camera and geolocator plugins.
+- Implemented stubs/placeholders for Firebase and imgBB so the project compiles cleanly offline before user credentials are provided.
