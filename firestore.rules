@@ -1,0 +1,190 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Application: Locket Note (Photo-based spending journal)
+//
+// Collection: users/{uid}/expenses/{expenseId}
+// Document ID: expenseId (UUID v4 string matching `id` field)
+// Fields:
+//   - id: string (required, non-empty, matches expenseId, max 64 chars) - Expense UUID
+//   - title: string (required, 1-100 chars) - Name / item description
+//   - amountVnd: int (required, > 0) - Price / amount in Vietnamese Dong
+//   - category: string (required, 1-50 chars) - Expense category
+//   - note: string (optional, nullable, max 1000 chars) - Additional note
+//   - takenAt: int (required, > 0) - Capture epoch timestamp in milliseconds
+//   - lat: float/int (optional, nullable, -90.0 to 90.0) - GPS latitude
+//   - lng: float/int (optional, nullable, -180.0 to 180.0) - GPS longitude
+//   - address: string (optional, nullable, max 500 chars) - Location address text
+//   - imageUrl: string (optional, nullable, max 500 chars, valid HTTP/HTTPS URL) - imgBB image URL
+//   - imageDeleteUrl: string (optional, nullable, max 500 chars, valid HTTP/HTTPS URL) - imgBB delete URL
+//   - thumbUrl: string (optional, nullable, max 500 chars, valid HTTP/HTTPS URL) - imgBB thumbnail URL
+//   - syncStatus: string (required, 1-20 chars) - Sync state ('synced', 'pending', etc.)
+//   - deleted: bool (required) - Soft delete flag
+//   - createdAt: int (required, > 0, immutable) - Creation epoch timestamp in ms
+//   - updatedAt: int (required, > 0) - Update epoch timestamp in ms
+//   - syncedAt: timestamp (optional, nullable) - Server timestamp when synced to Firestore
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the user owns the resource path
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Validate HTTP/HTTPS URL format and reasonable length
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    // Validate that all required schema fields exist
+    function hasRequiredExpenseFields() {
+      return request.resource.data.keys().hasAll([
+        'id', 'title', 'amountVnd', 'category', 'takenAt',
+        'syncStatus', 'deleted', 'createdAt', 'updatedAt'
+      ]);
+    }
+
+    // Validate that only permitted schema fields are present (prevents schema pollution)
+    function hasOnlyAllowedExpenseFields() {
+      return request.resource.data.keys().hasOnly([
+        'id', 'title', 'amountVnd', 'category', 'takenAt',
+        'syncStatus', 'deleted', 'createdAt', 'updatedAt',
+        'note', 'lat', 'lng', 'address',
+        'imageUrl', 'imageDeleteUrl', 'thumbUrl', 'syncedAt'
+      ]);
+    }
+
+    // Validate optional note field
+    function isValidOptionalNote() {
+      let data = request.resource.data;
+      return !('note' in data) || data.note == null ||
+             (data.note is string && data.note.size() <= 1000);
+    }
+
+    // Validate optional coordinates (lat, lng)
+    function isValidOptionalCoordinates() {
+      let data = request.resource.data;
+      let validLat = !('lat' in data) || data.lat == null ||
+                     ((data.lat is float || data.lat is int) && data.lat >= -90.0 && data.lat <= 90.0);
+      let validLng = !('lng' in data) || data.lng == null ||
+                     ((data.lng is float || data.lng is int) && data.lng >= -180.0 && data.lng <= 180.0);
+      return validLat && validLng;
+    }
+
+    // Validate optional address field
+    function isValidOptionalAddress() {
+      let data = request.resource.data;
+      return !('address' in data) || data.address == null ||
+             (data.address is string && data.address.size() <= 500);
+    }
+
+    // Validate optional image URLs
+    function isValidOptionalImages() {
+      let data = request.resource.data;
+      let validImgUrl = !('imageUrl' in data) || data.imageUrl == null ||
+                        (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || isValidUrl(data.imageUrl)));
+      let validDeleteUrl = !('imageDeleteUrl' in data) || data.imageDeleteUrl == null ||
+                           (data.imageDeleteUrl is string && data.imageDeleteUrl.size() <= 500 && (data.imageDeleteUrl == '' || isValidUrl(data.imageDeleteUrl)));
+      let validThumbUrl = !('thumbUrl' in data) || data.thumbUrl == null ||
+                          (data.thumbUrl is string && data.thumbUrl.size() <= 500 && (data.thumbUrl == '' || isValidUrl(data.thumbUrl)));
+      return validImgUrl && validDeleteUrl && validThumbUrl;
+    }
+
+    // Validate optional syncedAt timestamp
+    function isValidOptionalSyncedAt() {
+      let data = request.resource.data;
+      return !('syncedAt' in data) || data.syncedAt == null || data.syncedAt is timestamp;
+    }
+
+    // Domain validator for Expense documents (invoked on both create and update)
+    function isValidExpense(expenseId) {
+      let data = request.resource.data;
+      return hasRequiredExpenseFields() &&
+             hasOnlyAllowedExpenseFields() &&
+             // id validation: string matching document ID with length bound
+             data.id is string &&
+             data.id == expenseId &&
+             data.id.size() > 0 &&
+             data.id.size() <= 64 &&
+             // title validation: non-empty string up to 100 characters
+             data.title is string &&
+             data.title.size() > 0 &&
+             data.title.size() <= 100 &&
+             // amountVnd validation: positive integer
+             data.amountVnd is int &&
+             data.amountVnd > 0 &&
+             // category validation: string up to 50 characters
+             data.category is string &&
+             data.category.size() > 0 &&
+             data.category.size() <= 50 &&
+             // takenAt validation: positive integer epoch timestamp in ms
+             data.takenAt is int &&
+             data.takenAt > 0 &&
+             // syncStatus validation: string up to 20 characters
+             data.syncStatus is string &&
+             data.syncStatus.size() > 0 &&
+             data.syncStatus.size() <= 20 &&
+             // deleted validation: boolean
+             data.deleted is bool &&
+             // createdAt validation: positive integer epoch timestamp in ms
+             data.createdAt is int &&
+             data.createdAt > 0 &&
+             // updatedAt validation: positive integer epoch timestamp in ms
+             data.updatedAt is int &&
+             data.updatedAt > 0 &&
+             // Optional fields validation
+             isValidOptionalNote() &&
+             isValidOptionalCoordinates() &&
+             isValidOptionalAddress() &&
+             isValidOptionalImages() &&
+             isValidOptionalSyncedAt();
+    }
+
+    // Enforce immutable fields during update
+    function isExpenseUpdateValid() {
+      let data = request.resource.data;
+      return data.id == resource.data.id &&
+             data.createdAt == resource.data.createdAt;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Default Deny: Deny all reads and writes across the database by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User expense documents: users/{uid}/expenses/{expenseId}
+    match /users/{uid}/expenses/{expenseId} {
+      // Owner can read (single document get and queries scoped to own uid)
+      allow read: if isOwner(uid);
+
+      // Owner can create if data strictly matches schema and constraints
+      allow create: if isOwner(uid) && isValidExpense(expenseId);
+
+      // Owner can update if data strictly matches schema and preserves immutable fields
+      allow update: if isOwner(uid) && isValidExpense(expenseId) && isExpenseUpdateValid();
+
+      // Owner can delete (hard delete)
+      allow delete: if isOwner(uid);
+    }
+  }
+}

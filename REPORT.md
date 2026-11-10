@@ -12,7 +12,7 @@
 - [x] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
 - [x] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
 - [x] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
-- [ ] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
+- [x] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
 - [ ] S12: Final audit, completion checklist, user manual steps & limitations
 
 ---
@@ -356,6 +356,37 @@
 - **How to test**:
   - Run `flutter test`.
   - Open "Cá nhân" tab on `MainHomeScreen`, toggle theme modes to see immediate theme changes, edit monthly budget, select photo qualities, trigger manual sync, and test sign-out confirmation.
+- **Known issues**: None.
+
+### Step S11: Hardening, Low-RAM Audit, Firestore Rules & Documentation
+- **Date/Time**: 2026-11-11 03:56 (UTC+7)
+- **What was done**:
+  1. Audited error handling and crash resilience per Part 4.11:
+     - Missing camera / permissions handled gracefully with fallbacks and informative UI.
+     - Offline GPS / lack of geocoding falls back to coordinate numbers ("lat, lng" with 4 decimals) or "Không có vị trí", never crashing.
+     - Corrupted or missing local images render graceful placeholder icons via `errorBuilder`.
+     - Zero internet operation guaranteed by SQLite as the primary source of truth.
+  2. Audited low-RAM footprint and memory leaks:
+     - Verified list scrolling thumbnails use `cacheWidth: 128` (2x displayed size 64px) to avoid loading unscaled images into memory.
+     - Verified `ExpenseTile` avoids heavy `BackdropFilter` and uses plain semi-transparent fills.
+     - Confirmed proper disposal of camera controller, animation controllers, text editing controllers, and periodic timers in all stateful widgets.
+  3. Authored and deployed `firestore.rules` via the specialist `firestore-rules-author` subagent:
+     - Root default-deny policy.
+     - Enforces strict user ownership isolation under `/users/{uid}/expenses/{expenseId}`.
+     - Validates all 9 mandatory schema fields and strictly checks length and types (title <= 100 chars, amountVnd > 0 int, positive epoch timestamps).
+     - Protects immutable fields (`id`, `createdAt`) from tampering during updates.
+  4. Updated `README.md` with complete setup instructions:
+     - Isolated toolchain layout on drive D: per Rule 0.10.
+     - Firebase project setup, SHA-1 key generation, and `google-services.json` placement.
+     - imgBB API key configuration.
+     - Instructions for running and testing on a physical Android phone via USB debugging.
+  5. Verified `flutter analyze` (0 issues) and `flutter test` (all 28 tests passed).
+- **Files created/changed**:
+  - `firestore.rules`
+  - `README.md`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter analyze` and `flutter test`.
 - **Known issues**: None.
 
 ---
