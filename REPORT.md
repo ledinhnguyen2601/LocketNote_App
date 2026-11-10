@@ -6,7 +6,7 @@
 - [x] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
 - [x] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
 - [x] S4: Permissions screen, location service, camera service & camera screen
-- [ ] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
+- [x] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
 - [ ] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
 - [ ] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
 - [ ] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
@@ -182,6 +182,34 @@
 - **How to test**:
   - Run `flutter test`.
   - Navigate to `/permissions` or `/camera` to verify preview, live watermark rendering, and capture triggers.
+- **Known issues**: None.
+
+### Step S5: Photo Pipeline, Canvas Watermarking & Add Expense Screen
+- **Date/Time**: 2026-11-11 03:28 (UTC+7)
+- **What was done**:
+  1. Built `PhotoPipeline` in `lib/services/photo_pipeline.dart` satisfying Part 3.3:
+     - Downscales captured photos so the longest edge matches the user's photo quality setting (Tiết kiệm: 960px, Cân bằng: 1280px, Cao: 1600px).
+     - Renders Vietnamese diacritic text watermark using `dart:ui` Canvas and `TextPainter` (preventing font glyph issues from pure Dart image packages).
+     - Text styling: scaled to 3.2% of image width, white with dark drop shadow; Line 1 "dd/MM/yyyy · HH:mm", Line 2 address or coordinates ("lat, lng" with 4 decimals), or "Không có vị trí".
+     - Compresses to JPEG with `flutter_image_compress` (quality 60/70/80 based on setting) and strips EXIF GPS data (`keepExif: false`).
+     - Saves high-res photo to `photos/<uuid>.jpg` and generates 240px thumbnail in `thumbs/<uuid>.jpg`.
+     - Automatically cleans up original temp raw photo from camera.
+  2. Implemented `AddExpenseScreen` in `lib/screens/add_expense_screen.dart` strictly matching 2.12 d:
+     - Top bar with back navigation and title "Thêm khoản chi".
+     - Watermarked photo preview card with live details and "Chụp lại" button.
+     - Inputs for item name ("Tên món đồ"), price in VND (`MoneyField` with dots & "₫"), category chips, editable date-time picker, editable location text, and multiline note.
+     - Sticky bottom button "Lưu khoản chi" and helper text "Sẽ tự đồng bộ khi có mạng".
+     - Validates title and amount; on save inserts into local SQLite database (Source of Truth) with `syncStatus = 'pending'`, shows toast "Đã lưu khoản chi", and returns to list screen.
+     - Fully responsive with software keyboard open.
+  3. Added `/add-expense` route in `lib/config/router.dart`.
+  4. Ran `flutter test` (all 18 tests passed) and verified `flutter analyze` (0 issues).
+- **Files created/changed**:
+  - `lib/services/photo_pipeline.dart`
+  - `lib/screens/add_expense_screen.dart`
+  - `lib/config/router.dart`
+- **How to test**:
+  - Run `flutter test`.
+  - Trigger camera capture or navigate to `/add-expense` with image path to test form validation, photo preview, and local SQLite persistence.
 - **Known issues**: None.
 
 ---

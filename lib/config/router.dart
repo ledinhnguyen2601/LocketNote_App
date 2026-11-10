@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../screens/add_expense_screen.dart';
 import '../screens/camera_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/permissions_screen.dart';
@@ -75,6 +76,23 @@ final routerProvider = Provider<GoRouter>((ref) {
           state: state,
           child: const CameraScreen(),
         ),
+      ),
+      GoRoute(
+        path: '/add-expense',
+        pageBuilder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>? ?? {};
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: AddExpenseScreen(
+              rawImagePath: (extra['rawImagePath'] as String?) ?? '',
+              takenAtUtcMs: (extra['takenAt'] as int?) ?? DateTime.now().toUtc().millisecondsSinceEpoch,
+              lat: extra['lat'] as double?,
+              lng: extra['lng'] as double?,
+              address: extra['address'] as String?,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: '/',
