@@ -11,7 +11,7 @@
 - [x] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
 - [x] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
 - [x] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
-- [ ] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
+- [x] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
 - [ ] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
 - [ ] S12: Final audit, completion checklist, user manual steps & limitations
 
@@ -336,6 +336,26 @@
 - **How to test**:
   - Run `flutter test` (all 28 tests pass).
   - Open "Tổng kết" tab on `MainHomeScreen`, verify monthly overview card, category donut chart, daily bar chart with highlighted peak, top 3 ranking, and tap "Xuất file CSV" to share.
+- **Known issues**: None.
+
+### Step S10: Settings Screen & User Preferences
+- **Date/Time**: 2026-11-11 03:51 (UTC+7)
+- **What was done**:
+  1. Built `SettingsScreen` in `lib/screens/settings_screen.dart` strictly matching Part 2.12 i & 4.2:
+     - User Profile section: displays photo or initial avatar letter, displayName, and email.
+     - Theme selector: live switches between Light, Dark, and System modes using `themeModeProvider` and persists preference in `SharedPreferences`.
+     - Monthly budget editor: displays current budget formatted in VND; tapping opens an `AlertDialog` with `MoneyField` to update and persist the monthly budget.
+     - Photo quality selector: radio selector for Tiết kiệm (960px, q60), Cân bằng (1280px, q70), and Cao (1600px, q80).
+     - Sync control card: shows last sync timestamp, Wi-Fi only toggle switch, "Đồng bộ ngay" button triggering manual sync, and "Chi tiết" button opening `SyncSheet`.
+     - Sign-out button: prompts `ConfirmDialog` warning "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?", cleans up session via `AuthService.signOut()`, and routes to `/login`.
+     - Version footer indicating app build information.
+  2. Verified `flutter analyze` (0 issues) and `flutter test` (all 28 tests passed).
+- **Files created/changed**:
+  - `lib/screens/settings_screen.dart`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter test`.
+  - Open "Cá nhân" tab on `MainHomeScreen`, toggle theme modes to see immediate theme changes, edit monthly budget, select photo qualities, trigger manual sync, and test sign-out confirmation.
 - **Known issues**: None.
 
 ---

@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/settings_store.dart';
+import '../models/app_settings.dart';
 import '../services/auth_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
+import '../theme/theme_provider.dart';
+import '../utils/date_format.dart';
+import '../utils/money_format.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/buttons.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/money_field.dart';
+import 'sync_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -14,11 +24,117 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  bool _isSyncing = false;
+
+  void _showBudgetDialog(int currentBudget) {
+    int newBudget = currentBudget;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              title: Text(
+                'Ngân sách hàng tháng',
+                style: AppTextStyles.heading.copyWith(
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                ),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Đặt hạn mức chi tiêu mỗi tháng để nhận cảnh báo khi vượt 80% hoặc 100%.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  MoneyField(
+                    initialAmount: currentBudget,
+                    onAmountChanged: (val) {
+                      newBudget = val;
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(
+                    'Hủy',
+                    style: TextStyle(color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+                  ),
+                ),
+                PrimaryButton(
+                  label: 'Lưu',
+                  onPressed: () async {
+                    if (newBudget > 0) {
+                      await ref.read(settingsProvider.notifier).setMonthlyBudget(newBudget);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) AppToast.showSuccess(context, 'Đã cập nhật ngân sách');
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _handleSignOut() async {
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Đăng xuất',
+      message: 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?',
+      confirmText: 'Đăng xuất',
+      isDestructive: true,
+    );
+
+    if (confirmed == true && mounted) {
+      await ref.read(authServiceProvider).signOut();
+    }
+  }
+
+  Future<void> _triggerSyncNow() async {
+    setState(() => _isSyncing = true);
+    final user = ref.read(authStateProvider).value;
+    final settings = ref.read(settingsProvider);
+
+    await ref.read(syncEngineProvider).syncNow(
+          user: user,
+          settings: settings,
+          isManual: true,
+          onSyncSuccess: (timestamp) {
+            ref.read(settingsProvider.notifier).setLastSyncAt(timestamp);
+          },
+        );
+
+    if (mounted) {
+      setState(() => _isSyncing = false);
+      AppToast.showSuccess(context, 'Đồng bộ hoàn tất');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.watch(authStateProvider);
     final user = authState.value;
+    final settings = ref.watch(settingsProvider);
+    final themeMode = ref.watch(themeModeProvider);
+
+    final lastSyncText = settings.lastSyncAt != null
+        ? AppDateFormat.formatDateTime(settings.lastSyncAt!)
+        : 'Chưa đồng bộ lần nào';
 
     return Scaffold(
       extendBody: true,
@@ -26,7 +142,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         bottom: false,
         child: ListView(
           key: const PageStorageKey('settings_screen_list'),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
           children: [
             Text(
               'Cá nhân & Cài đặt',
@@ -35,18 +151,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 16),
+
+            // User Profile Card
             GlassCard(
               borderRadius: 24,
               padding: const EdgeInsets.all(20),
               child: Row(
                 children: [
                   CircleAvatar(
-                    radius: 28,
+                    radius: 30,
                     backgroundColor: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                    child: Text(
-                      (user?.displayName ?? 'U').substring(0, 1).toUpperCase(),
-                      style: AppTextStyles.title.copyWith(color: Colors.white),
-                    ),
+                    backgroundImage: user?.photoUrl != null ? NetworkImage(user!.photoUrl!) : null,
+                    child: user?.photoUrl == null
+                        ? Text(
+                            (user?.displayName ?? 'U').substring(0, 1).toUpperCase(),
+                            style: AppTextStyles.title.copyWith(color: Colors.white),
+                          )
+                        : null,
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -72,13 +193,340 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
+
+            // Theme Selection (Part 2.12 i)
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Giao diện',
+                    style: AppTextStyles.heading.copyWith(
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tùy chỉnh chế độ hiển thị sáng tối liquid glass',
+                    style: AppTextStyles.caption.copyWith(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _buildThemeOption(
+                        label: 'Sáng',
+                        icon: Icons.light_mode_rounded,
+                        mode: ThemeMode.light,
+                        currentMode: themeMode,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildThemeOption(
+                        label: 'Tối',
+                        icon: Icons.dark_mode_rounded,
+                        mode: ThemeMode.dark,
+                        currentMode: themeMode,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildThemeOption(
+                        label: 'Hệ thống',
+                        icon: Icons.brightness_auto_rounded,
+                        mode: ThemeMode.system,
+                        currentMode: themeMode,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Monthly Budget (Part 2.12 i)
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: InkWell(
+                onTap: () => _showBudgetDialog(settings.monthlyBudgetVnd),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Hạn mức ngân sách tháng',
+                            style: AppTextStyles.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            MoneyFormat.format(settings.monthlyBudgetVnd),
+                            style: AppTextStyles.caption.copyWith(
+                              color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Photo Quality (Part 2.12 i & 4.2)
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Chất lượng ảnh chụp',
+                    style: AppTextStyles.heading.copyWith(
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Điều chỉnh độ phân giải và dung lượng lưu trữ ảnh',
+                    style: AppTextStyles.caption.copyWith(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildQualityRadio(
+                    title: 'Tiết kiệm (960px, JPEG q60)',
+                    subtitle: 'Tối ưu dung lượng bộ nhớ máy và mạng',
+                    quality: PhotoQuality.saving,
+                    current: settings.photoQuality,
+                    isDark: isDark,
+                  ),
+                  _buildQualityRadio(
+                    title: 'Cân bằng (1280px, JPEG q70)',
+                    subtitle: 'Khuyến nghị cho hầu hết thiết bị',
+                    quality: PhotoQuality.balanced,
+                    current: settings.photoQuality,
+                    isDark: isDark,
+                  ),
+                  _buildQualityRadio(
+                    title: 'Cao (1600px, JPEG q80)',
+                    subtitle: 'Độ chi tiết cao nhất cho hóa đơn',
+                    quality: PhotoQuality.high,
+                    current: settings.photoQuality,
+                    isDark: isDark,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Sync Information & Controls (Part 2.12 i)
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Đồng bộ dữ liệu',
+                    style: AppTextStyles.heading.copyWith(
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Lần gần nhất: $lastSyncText',
+                    style: AppTextStyles.caption.copyWith(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Chỉ đồng bộ khi dùng Wi-Fi',
+                      style: AppTextStyles.body.copyWith(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      ),
+                    ),
+                    value: settings.wifiOnlySync,
+                    onChanged: (val) {
+                      ref.read(settingsProvider.notifier).setWifiOnlySync(val);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PrimaryButton(
+                          label: _isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ ngay',
+                          icon: const Icon(Icons.sync_rounded),
+                          isLoading: _isSyncing,
+                          onPressed: _isSyncing ? null : _triggerSyncNow,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SecondaryButton(
+                        label: 'Chi tiết',
+                        icon: const Icon(Icons.list_alt_rounded),
+                        onPressed: () => SyncSheet.show(context),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            // Sign Out Button (Part 2.12 i)
             SecondaryButton(
               label: 'Đăng xuất',
               icon: const Icon(Icons.logout_rounded),
-              onPressed: () async {
-                await ref.read(authServiceProvider).signOut();
-              },
+              onPressed: _handleSignOut,
+            ),
+            const SizedBox(height: 20),
+
+            // Version info footer
+            Center(
+              child: Text(
+                'Locket Note v1.0.0 (Build 1) · Offline-first Photo Spending Journal',
+                style: AppTextStyles.caption.copyWith(
+                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildThemeOption({
+    required String label,
+    required IconData icon,
+    required ThemeMode mode,
+    required ThemeMode currentMode,
+  }) {
+    final isSelected = mode == currentMode;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          ref.read(themeModeProvider.notifier).setThemeMode(mode);
+          ref.read(settingsProvider.notifier).setThemeMode(mode.name);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            gradient: isSelected ? AppColors.accentGradient : null,
+            color: isSelected
+                ? null
+                : (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.06 : 0.04),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected ? Colors.transparent : Colors.white.withValues(alpha: 0.15),
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+                size: 20,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: AppTextStyles.caption.copyWith(
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQualityRadio({
+    required String title,
+    required String subtitle,
+    required PhotoQuality quality,
+    required PhotoQuality current,
+    required bool isDark,
+  }) {
+    final isSelected = quality == current;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        ref.read(settingsProvider.notifier).setPhotoQuality(quality);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+              color: isSelected
+                  ? (isDark ? AppColors.darkAccent : AppColors.lightAccent)
+                  : (isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+              size: 20,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTextStyles.body.copyWith(
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: AppTextStyles.caption.copyWith(
+                      color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
