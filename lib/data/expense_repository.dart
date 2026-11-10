@@ -322,5 +322,41 @@ class ExpenseRepository {
     ''');
     return Sqflite.firstIntValue(result) ?? 0;
   }
+
+  /// Counts all non-deleted expenses in the local database.
+  Future<int> getTotalCount() async {
+    final db = await _db;
+    final result = await db.rawQuery('''
+      SELECT COUNT(*) as count
+      FROM ${LocalDb.tableExpenses}
+      WHERE deleted = 0
+    ''');
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Fetches all expenses currently in 'failed' or 'pending' state.
+  Future<List<Expense>> getAllPendingOrFailedExpenses() async {
+    final db = await _db;
+    final results = await db.query(
+      LocalDb.tableExpenses,
+      where: "syncStatus IN ('pending', 'syncing', 'failed')",
+      orderBy: 'updatedAt DESC',
+    );
+    return results.map((map) => Expense.fromMap(map)).toList();
+  }
+
+  /// Resets all failed records back to pending for manual retry (Part 4.4 & 4.5).
+  Future<void> retryAllFailed() async {
+    final db = await _db;
+    await db.update(
+      LocalDb.tableExpenses,
+      {
+        'syncStatus': 'pending',
+        'retryCount': 0,
+        'lastError': null,
+      },
+      where: "syncStatus = 'failed'",
+    );
+  }
 }
 

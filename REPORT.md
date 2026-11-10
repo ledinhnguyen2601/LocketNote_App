@@ -9,7 +9,7 @@
 - [x] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
 - [x] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
 - [x] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
-- [ ] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
+- [x] S8: Sync services (connectivity, imgBB, Firestore, sync engine, background sync, sync sheet, retry)
 - [ ] S9: Summary screen (donut & bar custom charts, monthly comparison, top 3, CSV export)
 - [ ] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
 - [ ] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
@@ -268,6 +268,48 @@
 - **How to test**:
   - Run `flutter test`.
   - Tap any expense tile to navigate to `/expense/<id>`, tap the image to zoom and pan or share, tap "Sửa" to edit details, or tap "Xóa" to verify the confirmation dialog and soft delete.
+- **Known issues**: None.
+
+### Step S8: Sync Engine, imgBB, Firestore, Background Sync & Sync Sheet
+- **Date/Time**: 2026-11-11 03:46 (UTC+7)
+- **What was done**:
+  1. Built `ImgbbService` in `lib/services/imgbb_service.dart`:
+     - Uploads images to `https://api.imgbb.com/1/upload` using multipart/form-data.
+     - Parses `data.url`, `data.thumb.url`, `data.delete_url`.
+     - Validates presence of `AppSecrets.imgbbApiKey`, returning clear error: "Chưa cấu hình khóa imgBB" when missing.
+  2. Built `FirestoreService` in `lib/services/firestore_service.dart`:
+     - Path: `users/{uid}/expenses/{id}` with `set(merge: true)` and `serverTimestamp` for `syncedAt`.
+     - Configured Firestore local cache size limit to 10 MB (`10 * 1024 * 1024`) per Part 5.3.
+     - Implemented document deletion for soft-deleted expenses and first-login paginated restore (100 docs per page, newest first).
+  3. Built `SyncEngine` in `lib/services/sync_engine.dart`:
+     - Enforces single-run mutex flag `_isSyncing`.
+     - Checks network connectivity and respects "Chỉ đồng bộ khi dùng Wi-Fi" (`wifiOnlySync`).
+     - Resets stuck `syncing` items on startup to `pending`.
+     - First-login cloud restore when local database is empty.
+     - Sequential batch processing (max 5 records) to minimize RAM and network bandwidth:
+       - Uploads to imgBB -> immediately persists URLs locally -> writes to Firestore -> marks `synced`.
+       - Soft-deleted items: deletes Firestore doc, cleans up local image/thumb files, hard deletes from SQLite.
+       - Backoff intervals by retry count (1m, 5m, 15m, 60m). After 5 failures, stays `failed` until manual retry.
+       - Offline reverse geocoding backfill (Part 3.6): resolves addresses for coordinates recorded while offline without modifying the burned-in watermark on the image.
+  4. Built `BackgroundSync` in `lib/services/background_sync.dart`:
+     - Configured WorkManager periodic background task running every 6 hours with network constraint.
+  5. Built `SyncSheet` in `lib/screens/sync_sheet.dart`:
+     - Bottom sheet displaying sync status, last sync timestamp, Wi-Fi only toggle, "Đồng bộ ngay", "Thử lại tất cả", and itemized pending/failed lists.
+  6. Added comprehensive unit tests in `test/unit/sync_engine_test.dart` (state machine, backoff, idempotency, startup reset).
+  7. Verified `flutter analyze` (0 issues) and `flutter test` (all 25 tests passed).
+- **Files created/changed**:
+  - `lib/services/imgbb_service.dart`
+  - `lib/services/firestore_service.dart`
+  - `lib/services/sync_engine.dart`
+  - `lib/services/background_sync.dart`
+  - `lib/screens/sync_sheet.dart`
+  - `lib/data/expense_repository.dart`
+  - `lib/models/expense.dart`
+  - `test/unit/sync_engine_test.dart`
+  - `REPORT.md`
+- **How to test**:
+  - Run `flutter test` (all 25 tests pass).
+  - Open SyncSheet to inspect pending queue, toggle Wi-Fi only sync, or trigger "Đồng bộ ngay".
 - **Known issues**: None.
 
 ---
