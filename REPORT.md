@@ -5,7 +5,7 @@
 - [x] S1: Theme system, Be Vietnam Pro font, glass extension, reusable widgets & widget gallery
 - [x] S2: Models, SQLite DB & migrations, repository, settings store, utils & unit tests
 - [x] S3: Auth (Firebase Google Sign-in/out, stubbing fallback, login screen, auth gate)
-- [ ] S4: Permissions screen, location service, camera service & camera screen
+- [x] S4: Permissions screen, location service, camera service & camera screen
 - [ ] S5: Photo pipeline (resize, Canvas watermark, JPEG compress, thumbnail, EXIF strip) & Add Expense screen
 - [ ] S6: Expense list screen (summary card, filters, search, daily grouping, pagination) & floating glass tab bar
 - [ ] S7: Detail screen (view, edit, soft delete, full-screen zoomable photo)
@@ -157,6 +157,31 @@
 - **How to test**:
   - Run `flutter test`.
   - In app preview/device, observe automatic redirection to `/login` with liquid glass UI, and sign in via the Google button.
+- **Known issues**: None.
+
+### Step S4: Permissions Screen, Location Service, Camera Service & Screen
+- **Date/Time**: 2026-11-11 03:26 (UTC+7)
+- **What was done**:
+  1. Built `LocationService` in `lib/services/location_service.dart`: fetches location with instant last-known position fallback, followed by a non-blocking fresh fix (8s timeout). Uses `geocoding: 5.0.1` for address resolution with graceful offline fallback to 4-decimal coordinates ("lat, lng") or "Không có vị trí".
+  2. Built `CameraService` in `lib/services/camera_service.dart`: initializes camera at `ResolutionPreset.medium` to conserve RAM (Part 3.2), controls flash modes (off/auto/always), camera switching, picture capture, and lifecycle management.
+  3. Created `PermissionsScreen` in `lib/screens/permissions_screen.dart` adhering to 2.12 b: explains camera and location requirements, handles permission requests via `permission_handler`, and displays "Mở cài đặt" button if permanently denied.
+  4. Created full-screen `CameraScreen` in `lib/screens/camera_screen.dart` strictly matching 2.12 c:
+     - Top bar with Close, Flash toggle, and Camera switcher.
+     - Live watermark preview at bottom-left: Line 1 "dd/MM/yyyy · HH:mm" (live second clock), Line 2 Pin icon + address / coordinates.
+     - Large 76px circular shutter button with loading state.
+     - Gallery thumbnail placeholder.
+     - No bottom navigation tab bar on this screen.
+  5. Added `/permissions` and `/camera` routes in `lib/config/router.dart`.
+  6. Verified with `flutter analyze` (0 issues) and `flutter test` (all 18 tests passed).
+- **Files created/changed**:
+  - `lib/services/location_service.dart`
+  - `lib/services/camera_service.dart`
+  - `lib/screens/permissions_screen.dart`
+  - `lib/screens/camera_screen.dart`
+  - `lib/config/router.dart`
+- **How to test**:
+  - Run `flutter test`.
+  - Navigate to `/permissions` or `/camera` to verify preview, live watermark rendering, and capture triggers.
 - **Known issues**: None.
 
 ---

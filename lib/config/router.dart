@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../screens/camera_screen.dart';
 import '../screens/login_screen.dart';
+import '../screens/permissions_screen.dart';
 import '../screens/widget_gallery_screen.dart';
 import '../services/auth_service.dart';
 
@@ -56,6 +58,22 @@ final routerProvider = Provider<GoRouter>((ref) {
           context: context,
           state: state,
           child: const LoginScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/permissions',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const PermissionsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/camera',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const CameraScreen(),
         ),
       ),
       GoRoute(
