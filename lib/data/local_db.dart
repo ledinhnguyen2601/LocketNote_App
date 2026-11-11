@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 class LocalDb {
   static const String _dbName = 'locket_note.db';
-  static const int dbVersion = 1;
+  static const int dbVersion = 2;
 
   static const String tableExpenses = 'expenses';
 
@@ -26,7 +26,10 @@ class LocalDb {
         await _createTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
-        // Migration logic for future versions
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE $tableExpenses ADD COLUMN ownerUid TEXT');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_expenses_ownerUid ON $tableExpenses(ownerUid)');
+        }
       },
     );
   }
@@ -35,6 +38,7 @@ class LocalDb {
     await db.execute('''
       CREATE TABLE $tableExpenses (
         id TEXT PRIMARY KEY,
+        ownerUid TEXT,
         title TEXT NOT NULL,
         amountVnd INTEGER NOT NULL,
         category TEXT NOT NULL DEFAULT 'Khác',
@@ -60,6 +64,17 @@ class LocalDb {
     await db.execute('CREATE INDEX idx_expenses_takenAt ON $tableExpenses(takenAt)');
     await db.execute('CREATE INDEX idx_expenses_syncStatus ON $tableExpenses(syncStatus)');
     await db.execute('CREATE INDEX idx_expenses_category ON $tableExpenses(category)');
+    await db.execute('CREATE INDEX idx_expenses_ownerUid ON $tableExpenses(ownerUid)');
+  }
+
+  /// Claims all expenses with null or empty ownerUid and assigns them to the newly logged-in user.
+  static Future<int> claimUnassignedExpenses(String uid) async {
+    final db = await database;
+    return await db.update(
+      tableExpenses,
+      {'ownerUid': uid},
+      where: 'ownerUid IS NULL OR ownerUid = ""',
+    );
   }
 
   /// For unit testing with in-memory or custom database instances
@@ -67,4 +82,3 @@ class LocalDb {
     _database = db;
   }
 }
-

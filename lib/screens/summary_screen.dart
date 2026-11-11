@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/expense_repository.dart';
 import '../models/expense.dart';
+import '../services/auth_service.dart';
 import '../services/export_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
@@ -24,7 +25,6 @@ class SummaryScreen extends ConsumerStatefulWidget {
 }
 
 class _SummaryScreenState extends ConsumerState<SummaryScreen> {
-  final ExpenseRepository _repo = ExpenseRepository();
   final ExportService _exportService = ExportService();
 
   DateTime _selectedDate = DateTime.now();
@@ -59,11 +59,12 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
     final month = _selectedDate.month;
 
     try {
-      final total = await _repo.getTotalForMonth(year, month);
-      final comparison = await _repo.getComparisonWithLastMonth(year, month);
-      final categories = await _repo.getCategoryTotalsForMonth(year, month);
-      final daily = await _repo.getDailyTotalsForMonth(year, month);
-      final top3 = await _repo.getTopExpensesForMonth(year, month, limit: 3);
+      final repo = ref.read(expenseRepositoryProvider);
+      final total = await repo.getTotalForMonth(year, month);
+      final comparison = await repo.getComparisonWithLastMonth(year, month);
+      final categories = await repo.getCategoryTotalsForMonth(year, month);
+      final daily = await repo.getDailyTotalsForMonth(year, month);
+      final top3 = await repo.getTopExpensesForMonth(year, month, limit: 3);
 
       if (mounted) {
         setState(() {
@@ -83,7 +84,8 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
   Future<void> _exportCsv() async {
     setState(() => _isExporting = true);
     try {
-      await _exportService.exportAndShare(_selectedDate.year, _selectedDate.month);
+      final user = ref.read(authStateProvider).value;
+      await _exportService.exportAndShare(_selectedDate.year, _selectedDate.month, uid: user?.uid);
     } catch (e) {
       if (mounted) AppToast.showError(context, 'Lỗi xuất CSV: $e');
     } finally {

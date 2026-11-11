@@ -6,6 +6,7 @@ import '../config/constants.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
+import '../services/auth_service.dart';
 import '../services/photo_pipeline.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
@@ -140,7 +141,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
         localThumbPath = result.thumbPath;
       }
 
+      final user = ref.read(authStateProvider).value;
       final expense = Expense.create(
+        ownerUid: user?.uid,
         title: title,
         amountVnd: _amountVnd,
         category: _selectedCategory,
@@ -154,7 +157,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       );
 
       // Save to local SQLite database (Source of Truth - 3.1 & 3.4)
-      final repo = ExpenseRepository();
+      final repo = ref.read(expenseRepositoryProvider);
       await repo.insert(expense);
 
       if (mounted) {

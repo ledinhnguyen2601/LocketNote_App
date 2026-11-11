@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/expense_repository.dart';
 import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
@@ -23,8 +24,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final authService = ref.read(authServiceProvider);
       final user = await authService.signInWithGoogle();
-      if (user != null && mounted) {
-        AppToast.showSuccess(context, 'Đăng nhập thành công!');
+      if (user != null) {
+        await ref.read(expenseRepositoryProvider).claimUnassignedExpenses(user.uid);
+        if (mounted) {
+          AppToast.showSuccess(context, 'Đăng nhập thành công!');
+        }
       }
     } catch (e) {
       if (mounted) {

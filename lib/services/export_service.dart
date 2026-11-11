@@ -37,10 +37,11 @@ class ExportService {
   }
 
   /// Exports an entire month's expenses to a CSV file and prompts the native share sheet.
-  Future<File> exportMonthToCsv(int year, int month) async {
+  Future<File> exportMonthToCsv(int year, int month, {String? uid}) async {
     final expenses = await _repo.getExpensesForMonth(
       year,
       month,
+      uid: uid,
       limit: 10000,
     );
 
@@ -55,8 +56,8 @@ class ExportService {
   }
 
   /// Exports and triggers the system share dialog using share_plus.
-  Future<void> exportAndShare(int year, int month) async {
-    final file = await exportMonthToCsv(year, month);
+  Future<void> exportAndShare(int year, int month, {String? uid}) async {
+    final file = await exportMonthToCsv(year, month, uid: uid);
     await SharePlus.instance.share(
       ShareParams(
         text: 'Báo cáo chi tiêu tháng $month/$year từ Locket Note',

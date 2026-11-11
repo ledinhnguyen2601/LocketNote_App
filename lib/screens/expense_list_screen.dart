@@ -28,7 +28,6 @@ class ExpenseListScreen extends ConsumerStatefulWidget {
 }
 
 class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
-  final ExpenseRepository _repo = ExpenseRepository();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -85,8 +84,9 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     });
 
     try {
-      final total = await _repo.getTotalForMonth(_selectedDate.year, _selectedDate.month);
-      final items = await _repo.getExpensesForMonth(
+      final repo = ref.read(expenseRepositoryProvider);
+      final total = await repo.getTotalForMonth(_selectedDate.year, _selectedDate.month);
+      final items = await repo.getExpensesForMonth(
         _selectedDate.year,
         _selectedDate.month,
         offset: 0,
@@ -115,7 +115,8 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     setState(() => _isLoadingMore = true);
 
     try {
-      final nextItems = await _repo.getExpensesForMonth(
+      final repo = ref.read(expenseRepositoryProvider);
+      final nextItems = await repo.getExpensesForMonth(
         _selectedDate.year,
         _selectedDate.month,
         offset: _expenses.length,

@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 
 class Expense {
   final String id;
+  final String? ownerUid;
   final String title;
   final int amountVnd;
   final String category;
@@ -24,6 +25,7 @@ class Expense {
 
   const Expense({
     required this.id,
+    this.ownerUid,
     required this.title,
     required this.amountVnd,
     this.category = 'Khác',
@@ -47,6 +49,7 @@ class Expense {
 
   /// Factory to create a new expense with a generated UUID v4 and UTC timestamps.
   factory Expense.create({
+    String? ownerUid,
     required String title,
     required int amountVnd,
     String category = 'Khác',
@@ -61,6 +64,7 @@ class Expense {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     return Expense(
       id: const Uuid().v4(),
+      ownerUid: ownerUid,
       title: title.trim(),
       amountVnd: amountVnd,
       category: category,
@@ -81,6 +85,7 @@ class Expense {
 
   Expense copyWith({
     String? id,
+    String? ownerUid,
     String? title,
     int? amountVnd,
     String? category,
@@ -104,6 +109,7 @@ class Expense {
   }) {
     return Expense(
       id: id ?? this.id,
+      ownerUid: ownerUid ?? this.ownerUid,
       title: title ?? this.title,
       amountVnd: amountVnd ?? this.amountVnd,
       category: category ?? this.category,
@@ -129,6 +135,7 @@ class Expense {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'ownerUid': ownerUid,
       'title': title,
       'amountVnd': amountVnd,
       'category': category,
@@ -154,6 +161,7 @@ class Expense {
   factory Expense.fromMap(Map<String, dynamic> map) {
     return Expense(
       id: map['id'] as String,
+      ownerUid: map['ownerUid'] as String?,
       title: map['title'] as String,
       amountVnd: (map['amountVnd'] as num).toInt(),
       category: (map['category'] as String?) ?? 'Khác',
@@ -180,6 +188,7 @@ class Expense {
   Map<String, dynamic> toFirestoreMap() {
     return {
       'id': id,
+      'ownerUid': ownerUid,
       'title': title,
       'amountVnd': amountVnd,
       'category': category,
@@ -201,6 +210,7 @@ class Expense {
   factory Expense.fromFirestoreMap(Map<String, dynamic> map, String docId) {
     return Expense(
       id: docId,
+      ownerUid: map['ownerUid'] as String?,
       title: (map['title'] as String?) ?? '',
       amountVnd: (map['amountVnd'] as num?)?.toInt() ?? 0,
       category: (map['category'] as String?) ?? 'Khác',
@@ -221,4 +231,3 @@ class Expense {
     );
   }
 }
-

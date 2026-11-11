@@ -1,17 +1,27 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/expense.dart';
+import '../services/auth_service.dart';
 import '../utils/date_format.dart';
 import 'local_db.dart';
 
 class ExpenseRepository {
+  final String? _defaultUid;
+
+  ExpenseRepository({String? uid}) : _defaultUid = uid;
+
   Future<Database> get _db async => await LocalDb.database;
 
   /// Inserts a new expense record locally with syncStatus = 'pending'.
   Future<void> insert(Expense expense) async {
     final db = await _db;
+    final toInsert = (expense.ownerUid == null && _defaultUid != null)
+        ? expense.copyWith(ownerUid: _defaultUid)
+        : expense;
+
     await db.insert(
       LocalDb.tableExpenses,
-      expense.toMap(),
+      toInsert.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -74,6 +84,7 @@ class ExpenseRepository {
   Future<List<Expense>> getExpensesForMonth(
     int year,
     int month, {
+    String? uid,
     int offset = 0,
     int limit = 50,
     String? category,
@@ -82,9 +93,15 @@ class ExpenseRepository {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
+    final targetUid = uid ?? _defaultUid;
 
     String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
     final List<dynamic> whereArgs = [startUtc, endUtc];
+
+    if (targetUid != null) {
+      whereClause += ' AND ownerUid = ?';
+      whereArgs.add(targetUid);
+    }
 
     if (category != null && category.isNotEmpty && category != 'Tất cả') {
       whereClause += ' AND category = ?';
@@ -110,15 +127,24 @@ class ExpenseRepository {
   }
 
   /// Fetches non-deleted expenses for today.
-  Future<List<Expense>> getExpensesForToday() async {
+  Future<List<Expense>> getExpensesForToday({String? uid}) async {
     final db = await _db;
     final startToday = AppDateFormat.startOfTodayUtc();
     final endToday = AppDateFormat.endOfTodayUtc();
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
+    final List<dynamic> whereArgs = [startToday, endToday];
+
+    if (targetUid != null) {
+      whereClause += ' AND ownerUid = ?';
+      whereArgs.add(targetUid);
+    }
 
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: 'deleted = 0 AND takenAt >= ? AND takenAt <= ?',
-      whereArgs: [startToday, endToday],
+      where: whereClause,
+      whereArgs: whereArgs,
       orderBy: 'takenAt DESC',
     );
 
@@ -126,11 +152,22 @@ class ExpenseRepository {
   }
 
   /// Fetches records requiring sync (ordered by updatedAt ASC, max batch 5) (Part 4.5).
-  Future<List<Expense>> getPendingSyncExpenses({int limit = 5}) async {
+  Future<List<Expense>> getPendingSyncExpenses({String? uid, int limit = 5}) async {
     final db = await _db;
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause = "syncStatus = 'pending'";
+    final List<dynamic> whereArgs = [];
+
+    if (targetUid != null) {
+      whereClause += ' AND (ownerUid = ? OR ownerUid IS NULL)';
+      whereArgs.add(targetUid);
+    }
+
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: "syncStatus = 'pending'",
+      where: whereClause,
+      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
       orderBy: 'updatedAt ASC',
       limit: limit,
     );
@@ -213,11 +250,23 @@ class ExpenseRepository {
   }
 
   /// Fetches expenses with lat/lng but null/empty address (for backfilling - 3.6).
-  Future<List<Expense>> getExpensesWithoutAddress() async {
+  Future<List<Expense>> getExpensesWithoutAddress({String? uid}) async {
     final db = await _db;
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause =
+        "deleted = 0 AND lat IS NOT NULL AND lng IS NOT NULL AND (address IS NULL OR address = '' OR address LIKE '%,%')";
+    final List<dynamic> whereArgs = [];
+
+    if (targetUid != null) {
+      whereClause += ' AND ownerUid = ?';
+      whereArgs.add(targetUid);
+    }
+
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: "deleted = 0 AND lat IS NOT NULL AND lng IS NOT NULL AND (address IS NULL OR address = '' OR address LIKE '%,%')",
+      where: whereClause,
+      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
       limit: 10,
     );
     return results.map((map) => Expense.fromMap(map)).toList();
@@ -228,23 +277,31 @@ class ExpenseRepository {
   // ==========================================
 
   /// Total spending amount (VND) for a given month.
-  Future<int> getTotalForMonth(int year, int month) async {
+  Future<int> getTotalForMonth(int year, int month, {String? uid}) async {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
+    final targetUid = uid ?? _defaultUid;
 
-    final result = await db.rawQuery('''
+    String sql = '''
       SELECT SUM(amountVnd) as total
       FROM ${LocalDb.tableExpenses}
       WHERE deleted = 0 AND takenAt >= ? AND takenAt <= ?
-    ''', [startUtc, endUtc]);
+    ''';
+    final List<dynamic> args = [startUtc, endUtc];
 
+    if (targetUid != null) {
+      sql += ' AND ownerUid = ?';
+      args.add(targetUid);
+    }
+
+    final result = await db.rawQuery(sql, args);
     return (result.first['total'] as num?)?.toInt() ?? 0;
   }
 
   /// Daily spending totals for a given month. Returns `Map<int, int>` (day number to total VND).
-  Future<Map<int, int>> getDailyTotalsForMonth(int year, int month) async {
-    final expenses = await getExpensesForMonth(year, month, limit: 1000);
+  Future<Map<int, int>> getDailyTotalsForMonth(int year, int month, {String? uid}) async {
+    final expenses = await getExpensesForMonth(year, month, uid: uid, limit: 1000);
     final Map<int, int> dailyTotals = {};
 
     for (final exp in expenses) {
@@ -257,18 +314,27 @@ class ExpenseRepository {
   }
 
   /// Category totals for a given month. Returns `Map<String, int>` (category to total VND).
-  Future<Map<String, int>> getCategoryTotalsForMonth(int year, int month) async {
+  Future<Map<String, int>> getCategoryTotalsForMonth(int year, int month, {String? uid}) async {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
+    final targetUid = uid ?? _defaultUid;
 
-    final results = await db.rawQuery('''
+    String sql = '''
       SELECT category, SUM(amountVnd) as total
       FROM ${LocalDb.tableExpenses}
       WHERE deleted = 0 AND takenAt >= ? AND takenAt <= ?
-      GROUP BY category
-      ORDER BY total DESC
-    ''', [startUtc, endUtc]);
+    ''';
+    final List<dynamic> args = [startUtc, endUtc];
+
+    if (targetUid != null) {
+      sql += ' AND ownerUid = ?';
+      args.add(targetUid);
+    }
+
+    sql += ' GROUP BY category ORDER BY total DESC';
+
+    final results = await db.rawQuery(sql, args);
 
     final Map<String, int> categoryTotals = {};
     for (final row in results) {
@@ -280,15 +346,24 @@ class ExpenseRepository {
   }
 
   /// Top expenses for a given month (default limit 3).
-  Future<List<Expense>> getTopExpensesForMonth(int year, int month, {int limit = 3}) async {
+  Future<List<Expense>> getTopExpensesForMonth(int year, int month, {String? uid, int limit = 3}) async {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
+    final List<dynamic> whereArgs = [startUtc, endUtc];
+
+    if (targetUid != null) {
+      whereClause += ' AND ownerUid = ?';
+      whereArgs.add(targetUid);
+    }
 
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: 'deleted = 0 AND takenAt >= ? AND takenAt <= ?',
-      whereArgs: [startUtc, endUtc],
+      where: whereClause,
+      whereArgs: whereArgs,
       orderBy: 'amountVnd DESC',
       limit: limit,
     );
@@ -298,11 +373,11 @@ class ExpenseRepository {
 
   /// Calculates percentage change compared to the previous month.
   /// Returns null if previous month's total is 0 (handled per 4.8 by showing no percent).
-  Future<double?> getComparisonWithLastMonth(int year, int month) async {
-    final currentTotal = await getTotalForMonth(year, month);
+  Future<double?> getComparisonWithLastMonth(int year, int month, {String? uid}) async {
+    final currentTotal = await getTotalForMonth(year, month, uid: uid);
 
     final prevMonthDate = DateTime(year, month - 1, 1);
-    final prevTotal = await getTotalForMonth(prevMonthDate.year, prevMonthDate.month);
+    final prevTotal = await getTotalForMonth(prevMonthDate.year, prevMonthDate.month, uid: uid);
 
     if (prevTotal <= 0) {
       return null;
@@ -313,41 +388,82 @@ class ExpenseRepository {
   }
 
   /// Counts total records currently pending or failed sync.
-  Future<int> getPendingSyncCount() async {
+  Future<int> getPendingSyncCount({String? uid}) async {
     final db = await _db;
-    final result = await db.rawQuery('''
+    final targetUid = uid ?? _defaultUid;
+
+    String sql = '''
       SELECT COUNT(*) as count
       FROM ${LocalDb.tableExpenses}
       WHERE syncStatus IN ('pending', 'syncing', 'failed')
-    ''');
+    ''';
+    final List<dynamic> args = [];
+
+    if (targetUid != null) {
+      sql += ' AND (ownerUid = ? OR ownerUid IS NULL)';
+      args.add(targetUid);
+    }
+
+    final result = await db.rawQuery(sql, args.isNotEmpty ? args : null);
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
   /// Counts all non-deleted expenses in the local database.
-  Future<int> getTotalCount() async {
+  Future<int> getTotalCount({String? uid}) async {
     final db = await _db;
-    final result = await db.rawQuery('''
+    final targetUid = uid ?? _defaultUid;
+
+    String sql = '''
       SELECT COUNT(*) as count
       FROM ${LocalDb.tableExpenses}
       WHERE deleted = 0
-    ''');
+    ''';
+    final List<dynamic> args = [];
+
+    if (targetUid != null) {
+      sql += ' AND ownerUid = ?';
+      args.add(targetUid);
+    }
+
+    final result = await db.rawQuery(sql, args.isNotEmpty ? args : null);
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
   /// Fetches all expenses currently in 'failed' or 'pending' state.
-  Future<List<Expense>> getAllPendingOrFailedExpenses() async {
+  Future<List<Expense>> getAllPendingOrFailedExpenses({String? uid}) async {
     final db = await _db;
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause = "syncStatus IN ('pending', 'syncing', 'failed')";
+    final List<dynamic> whereArgs = [];
+
+    if (targetUid != null) {
+      whereClause += ' AND (ownerUid = ? OR ownerUid IS NULL)';
+      whereArgs.add(targetUid);
+    }
+
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: "syncStatus IN ('pending', 'syncing', 'failed')",
+      where: whereClause,
+      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
       orderBy: 'updatedAt DESC',
     );
     return results.map((map) => Expense.fromMap(map)).toList();
   }
 
   /// Resets all failed records back to pending for manual retry (Part 4.4 & 4.5).
-  Future<void> retryAllFailed() async {
+  Future<void> retryAllFailed({String? uid}) async {
     final db = await _db;
+    final targetUid = uid ?? _defaultUid;
+
+    String whereClause = "syncStatus = 'failed'";
+    final List<dynamic> whereArgs = [];
+
+    if (targetUid != null) {
+      whereClause += ' AND ownerUid = ?';
+      whereArgs.add(targetUid);
+    }
+
     await db.update(
       LocalDb.tableExpenses,
       {
@@ -355,8 +471,18 @@ class ExpenseRepository {
         'retryCount': 0,
         'lastError': null,
       },
-      where: "syncStatus = 'failed'",
+      where: whereClause,
+      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
     );
+  }
+
+  /// Assigns unowned rows to the first user logging in after migration.
+  Future<int> claimUnassignedExpenses(String uid) async {
+    return await LocalDb.claimUnassignedExpenses(uid);
   }
 }
 
+final expenseRepositoryProvider = Provider<ExpenseRepository>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  return ExpenseRepository(uid: user?.uid);
+});

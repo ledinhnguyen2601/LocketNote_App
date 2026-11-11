@@ -21,7 +21,6 @@ class TodayScreen extends ConsumerStatefulWidget {
 }
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
-  final ExpenseRepository _repo = ExpenseRepository();
   List<Expense> _todayExpenses = [];
   bool _isLoading = true;
   int _todayTotalVnd = 0;
@@ -35,7 +34,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   Future<void> _loadTodayExpenses() async {
     setState(() => _isLoading = true);
     try {
-      final list = await _repo.getExpensesForToday();
+      final repo = ref.read(expenseRepositoryProvider);
+      final list = await repo.getExpensesForToday();
       int total = 0;
       for (final item in list) {
         total += item.amountVnd;

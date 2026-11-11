@@ -571,6 +571,23 @@
   - Launch app: if Firebase credentials/init fails, blocking error screen displays real error message.
   - If initialized, Google Sign-in launches account chooser without trial banner.
 
+## T2: Mandatory Login and Per-User Local Data
+- **Root Cause**:
+  1. The local SQLite database table `expenses` lacked an `ownerUid` column, mixing data across different Google accounts on the same phone.
+  2. Sign-out lacked a check for unsynced records, allowing potential abandonment of unsynced data without notification.
+- **Files Changed**:
+  - `lib/data/local_db.dart`: Bumped `dbVersion` to 2; added `ownerUid TEXT` column and index `idx_expenses_ownerUid`; added migration in `onUpgrade`; added `claimUnassignedExpenses()` method.
+  - `lib/models/expense.dart`: Added `ownerUid` field to model, constructor, `toMap`, `fromMap`, `toFirestoreMap`, and `Expense.create`.
+  - `lib/data/expense_repository.dart`: Added `ownerUid` filtering to all repository queries (month, today, summary, pending sync, totals); added `expenseRepositoryProvider`.
+  - `lib/screens/login_screen.dart`: Calls `claimUnassignedExpenses` upon successful sign-in so pre-existing data attaches to the first user.
+  - `lib/screens/settings_screen.dart`: Displays user Google displayName and email; displays warning dialog before signing out if pending or failed records exist (`Còn N khoản chưa đồng bộ...`).
+  - `lib/screens/add_expense_screen.dart`: Records new expense with the current user's `ownerUid`.
+  - `lib/screens/today_screen.dart`, `lib/screens/expense_list_screen.dart`, `lib/screens/summary_screen.dart`, `lib/screens/sync_sheet.dart`, `lib/services/export_service.dart`, `lib/services/sync_engine.dart`: Switched to per-user repository queries.
+  - `test/unit/user_isolation_test.dart`: Added unit tests verifying `ownerUid` mapping, per-user filtering, and Firestore owner path isolation.
+- **How to Test**:
+  - Sign in with account A, add expenses. Sign out (warning dialog triggers if unsynced). Sign in with account B: account B sees an empty list and cannot access account A's records.
+
+
 
 
 

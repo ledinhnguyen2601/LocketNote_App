@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/app_settings.dart';
 import '../services/auth_service.dart';
@@ -91,16 +92,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _handleSignOut() async {
-    final confirmed = await ConfirmDialog.show(
-      context,
-      title: 'Đăng xuất',
-      message: 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?',
-      confirmText: 'Đăng xuất',
-      isDestructive: true,
-    );
+    final user = ref.read(authStateProvider).value;
+    final repo = ref.read(expenseRepositoryProvider);
+    final unsyncedCount = await repo.getPendingSyncCount(uid: user?.uid);
 
-    if (confirmed == true && mounted) {
-      await ref.read(authServiceProvider).signOut();
+    if (!mounted) return;
+
+    if (unsyncedCount > 0) {
+      final confirmed = await ConfirmDialog.show(
+        context,
+        title: 'Cảnh báo đăng xuất',
+        message: 'Còn $unsyncedCount khoản chưa đồng bộ lên đám mây. Dữ liệu chưa đồng bộ vẫn được lưu an toàn trên máy và sẽ tự động đồng bộ khi bạn đăng nhập lại. Bạn có chắc chắn muốn đăng xuất?',
+        confirmText: 'Vẫn đăng xuất',
+        cancelText: 'Hủy',
+        isDestructive: true,
+      );
+      if (confirmed == true && mounted) {
+        await ref.read(authServiceProvider).signOut();
+      }
+    } else {
+      final confirmed = await ConfirmDialog.show(
+        context,
+        title: 'Đăng xuất',
+        message: 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?',
+        confirmText: 'Đăng xuất',
+        cancelText: 'Hủy',
+        isDestructive: true,
+      );
+      if (confirmed == true && mounted) {
+        await ref.read(authServiceProvider).signOut();
+      }
     }
   }
 

@@ -30,7 +30,6 @@ class SyncSheet extends ConsumerStatefulWidget {
 }
 
 class _SyncSheetState extends ConsumerState<SyncSheet> {
-  final ExpenseRepository _repo = ExpenseRepository();
   List<Expense> _pendingExpenses = [];
   bool _isLoading = true;
   bool _isSyncing = false;
@@ -43,7 +42,8 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
 
   Future<void> _loadPendingList() async {
     setState(() => _isLoading = true);
-    final list = await _repo.getAllPendingOrFailedExpenses();
+    final repo = ref.read(expenseRepositoryProvider);
+    final list = await repo.getAllPendingOrFailedExpenses();
     if (mounted) {
       setState(() {
         _pendingExpenses = list;
@@ -75,7 +75,7 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
   }
 
   Future<void> _retryAll() async {
-    await _repo.retryAllFailed();
+    await ref.read(expenseRepositoryProvider).retryAllFailed();
     await _triggerSync();
   }
 
