@@ -716,6 +716,33 @@
 - **Release Signing**: Real keystore `D:\LocketNote_App\keys\locketnote-release.jks` with alias `locketnote`
 - **Git Commit & Tag**: `ad400fb` (`v1.1.0+2`)
 
+---
+
+## Fix Google Sign-In
+- **Root Cause**:
+  - `google_sign_in: ^7.2.0` on Android strictly requires `serverClientId` (the Web Client ID from Google Cloud / Firebase console) during `GoogleSignIn.instance.initialize(serverClientId: ...)` to generate a valid `idToken` for Firebase Auth.
+  - Calling `initialize()` without `serverClientId` resulted in `GoogleSignInException(code clientConfigurationError, serverClientId must be provided on Android, null)`.
+  - In addition, errors on the login screen were printed as raw unformatted platform exceptions rather than concise, localized Vietnamese feedback.
+- **Files Changed**:
+  - `lib/config/secrets.dart`: Added constant `googleServerClientId` (`484174154191-do6pabubregd48360hv2m3tn0sv0ge4m.apps.googleusercontent.com`) and `hasGoogleServerClientId` getter.
+  - `lib/config/secrets.example.dart`: Added empty placeholder for `googleServerClientId`.
+  - `lib/services/auth_service.dart`: Added `ensureGoogleSignInInitialized()` guarded to await initialization once; verified `idToken` presence before building `GoogleAuthProvider.credential`; added `lastAuthError` storage; added `formatLoginError` helper to produce readable Vietnamese messages with error codes.
+  - `lib/main.dart`: Initialized Google Sign-In via `AuthService.ensureGoogleSignInInitialized()`.
+  - `lib/screens/login_screen.dart`: Prevented crash and showed on-screen warning banner if `googleServerClientId` is unconfigured; displayed concise Vietnamese error toast / text upon sign-in failure.
+  - `lib/screens/settings_screen.dart`: Surfaced `Lỗi đăng nhập gần nhất:` and `Google Client ID:` in the "Chẩn đoán kết nối" panel for technical debugging.
+  - `test/unit/auth_service_test.dart`: Added tests verifying `AppSecrets.hasGoogleServerClientId`, error capture in `lastAuthError`, and Vietnamese formatting in `formatLoginError`.
+  - `tools/release.ps1`: Built signed release APK v1.1.1+3, updated `CHANGELOG.md`, and tagged `v1.1.1+3`.
+- **How to Test**:
+  - Install `release\LocketNote-v1.1.1+3.apk` on a physical Android phone.
+  - Tap "Tiếp tục với Google": Google account chooser opens cleanly without `clientConfigurationError`.
+  - Open "Chẩn đoán kết nối" in Settings: verify Google Client ID shows "Đã cấu hình" and last login error is logged if sign-in fails.
+- **Release Artifact**:
+  - **APK**: `D:\LocketNote_App\release\LocketNote-v1.1.1+3.apk` (and `release\LocketNote-latest.apk`)
+  - **Size**: 23,496,672 bytes (22.41 MB)
+  - **SHA-256**: `2953DA8F472F64417615854AF1775AC49EA55270499C81589B18F619EFCA9297`
+  - **Release SHA-1**: `C1:4B:F4:F8:D1:93:D5:FF:EB:45:C6:1F:C2:9F:73:8B:AA:03:07:F3`
+
+
 
 
 
