@@ -707,6 +707,16 @@
     `C1:4B:F4:F8:D1:93:D5:FF:EB:45:C6:1F:C2:9F:73:8B:AA:03:07:F3`
   - Re-download `google-services.json` and replace `D:\LocketNote_App\android\app\google-services.json` so that the web client and release client IDs are updated.
 
+---
+
+## T10: First Build (v1.1.0+2)
+- **APK Path**: `D:\LocketNote_App\release\LocketNote-v1.1.0+2.apk` (and `release\LocketNote-latest.apk`)
+- **APK Size**: 23,496,204 bytes (22.41 MB)
+- **APK SHA-256**: `A19CB9610DE91DE98392D825F245050E51D29F53F84626F362D3B998C57BB662`
+- **Release Signing**: Real keystore `D:\LocketNote_App\keys\locketnote-release.jks` with alias `locketnote`
+- **Git Commit & Tag**: `ad400fb` (`v1.1.0+2`)
+
+
 
 
 
