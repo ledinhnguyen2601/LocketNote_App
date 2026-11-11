@@ -53,5 +53,8 @@ google-services.json
 android/app/google-services.json
 *.keystore
 *.jks
+keys/
+key.properties
+android/key.properties
 D:/dev/downloads
 D:/dev/temp

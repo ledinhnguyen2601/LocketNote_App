@@ -682,6 +682,32 @@
 - **How to Test**:
   - Run `powershell -File tools\release.ps1 -Bump minor -DryRun`: verify version calculation (1.0.0+1 -> 1.1.0+2), toolchain validation on drive D:, and dry-run execution steps.
 
+## T9: Production Release Signing Configuration
+- **Root Cause**:
+  1. The release build configuration previously used debug keystore credentials (`signingConfigs.getByName("debug")`), which prevents production distribution and causes Google Sign-In token verification failures in release mode.
+  2. The project lacked an isolated, real production release keystore and automated properties loader.
+- **Files Changed**:
+  - `keys/locketnote-release.jks`: Generated real 2048-bit RSA production keystore with 10,000 days validity (alias: `locketnote`, DName: `CN=Locket Note, OU=Mobile, O=LocketNote, L=Hanoi, ST=Hanoi, C=VN`) using `keytool` on drive D:.
+  - `android/key.properties`: Stored keystore credentials in properties file ignored by Git. Passwords are never committed or printed.
+  - `.gitignore`: Added `keys/`, `key.properties`, and `android/key.properties`.
+  - `android/app/build.gradle.kts`: Configured `signingConfigs.release` to read `android/key.properties` and assigned it to `buildTypes.release`. Added guard checking `key.properties` existence, failing release builds immediately with an explicit error message instead of falling back to debug.
+- **How to Test**:
+  - Run `.\gradlew :app:signingReport` with `GRADLE_USER_HOME=D:\dev\gradle-home`: verify `Variant: release` uses `D:\LocketNote_App\keys\locketnote-release.jks` with alias `locketnote`.
+
+---
+
+## Production release signing
+- **Keystore Path**: `D:\LocketNote_App\keys\locketnote-release.jks`
+- **Key Alias**: `locketnote`
+- **Release SHA-1**: `C1:4B:F4:F8:D1:93:D5:FF:EB:45:C6:1F:C2:9F:73:8B:AA:03:07:F3`
+- **Release SHA-256**: `BA:3F:BB:7C:DC:0F:58:19:85:C1:B6:59:67:F5:16:00:4F:DB:82:35:B6:AF:3F:77:9B:26:C2:75:46:2F:C9:70`
+- **Manual Step for the User**:
+  - Open Firebase Console -> Project Settings -> General -> Your Android App (`com.locketnote.locket_note`).
+  - Click "Add fingerprint" and paste the Release SHA-1:
+    `C1:4B:F4:F8:D1:93:D5:FF:EB:45:C6:1F:C2:9F:73:8B:AA:03:07:F3`
+  - Re-download `google-services.json` and replace `D:\LocketNote_App\android\app\google-services.json` so that the web client and release client IDs are updated.
+
+
 
 
 
