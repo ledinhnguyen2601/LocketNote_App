@@ -27,6 +27,9 @@ if (!(Test-Path "D:\dev\jdk\bin\java.exe")) {
     throw "JDK not found at D:\dev\jdk"
 }
 
+# Android-focused configuration (prevent Windows plugin symlink failures)
+flutter config --no-enable-windows-desktop | Out-Null
+
 # 2. Read and parse pubspec.yaml
 $pubspecPath = "pubspec.yaml"
 if (!(Test-Path $pubspecPath)) {
