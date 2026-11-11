@@ -100,6 +100,8 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
 
     return Scaffold(
       extendBody: true,
@@ -109,11 +111,14 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
           onRefresh: _loadSummaryData,
           child: ListView(
             key: const PageStorageKey('summary_screen_list'),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+            padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
             children: [
-              // Header & Month Picker
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Header & Month Picker (T6 a: Wrap prevents horizontal overflow on small screens)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   Text(
                     'Tổng kết chi tiêu',
@@ -181,13 +186,15 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
                                   : (isDark ? AppColors.darkSuccess : AppColors.lightSuccess),
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              '${_comparisonPercent! >= 0 ? 'Tăng' : 'Giảm'} ${_comparisonPercent!.abs().toStringAsFixed(1)}% so với tháng trước',
-                              style: AppTextStyles.caption.copyWith(
-                                color: _comparisonPercent! >= 0
-                                    ? (isDark ? AppColors.darkDanger : AppColors.lightDanger)
-                                    : (isDark ? AppColors.darkSuccess : AppColors.lightSuccess),
-                                fontWeight: FontWeight.w600,
+                            Flexible(
+                              child: Text(
+                                '${_comparisonPercent! >= 0 ? 'Tăng' : 'Giảm'} ${_comparisonPercent!.abs().toStringAsFixed(1)}% so với tháng trước',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: _comparisonPercent! >= 0
+                                      ? (isDark ? AppColors.darkDanger : AppColors.lightDanger)
+                                      : (isDark ? AppColors.darkSuccess : AppColors.lightSuccess),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],

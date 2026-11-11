@@ -632,6 +632,24 @@
   - Open the app: request permissions sequentially. Observe camera preview displays immediately while location resolves in the background.
   - Permanently deny permission and confirm the dialog opens system settings, and returning from settings re-evaluates permissions without getting stuck.
 
+## T6: UI Fixes and Photo Watermark
+- **Root Cause**:
+  1. `SummaryScreen` had month picker and title in a rigid `Row` without wrapping, leading to horizontal overflow on small phone screens or high display zoom.
+  2. Scrollable views (`TodayScreen`, `ExpenseListScreen`, `SummaryScreen`, `SettingsScreen`) used hardcoded static bottom paddings (110-120), failing to account for Android gesture navigation bars and safe area insets, obscuring the bottom content behind the floating glass tab bar.
+  3. The permanent burned-in watermark needed verification and a formal unit test proving that pixel bytes are permanently altered directly on the image raster canvas (at the bottom-left) rather than relying solely on UI widget overlays.
+- **Files Changed**:
+  - `lib/screens/summary_screen.dart`: Replaced rigid `Row` with responsive `Wrap` for the title and `MonthPicker`; wrapped comparison text in `Flexible`; calculated dynamic bottom padding (`88 + safeArea + 24`).
+  - `lib/screens/today_screen.dart`: Implemented dynamic bottom padding (`88 + safeArea + 24`).
+  - `lib/screens/expense_list_screen.dart`: Implemented dynamic bottom padding (`88 + safeArea + 24`).
+  - `lib/screens/settings_screen.dart`: Implemented dynamic bottom padding (`88 + safeArea + 24`).
+  - `lib/services/photo_pipeline.dart`: Refactored watermark rendering into a public static method `createWatermarkedImage` drawing scaled image, two-line text (timestamp + address/coords) with dark shadow at bottom-left onto canvas pixels.
+  - `test/unit/photo_pipeline_test.dart`: Added unit test creating a solid blue test image, applying the watermark, and verifying that the bottom-left pixel buffer has permanently modified text/shadow pixels (>100 pixel differences) while the top-right remains strictly identical.
+- **How to Test**:
+  - Open `SummaryScreen` on a small screen or with large accessibility font: verify no yellow-black overflow bars.
+  - Scroll to the bottom of all 4 tabs: verify the last tile is fully visible above the floating glass bar.
+  - Run `flutter test test/unit/photo_pipeline_test.dart`: verify watermark burns permanently into pixel buffer.
+
+
 
 
 

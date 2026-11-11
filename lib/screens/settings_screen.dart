@@ -178,6 +178,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final lastSyncText = settings.lastSyncAt != null
         ? AppDateFormat.formatDateTime(settings.lastSyncAt!)
         : 'Chưa đồng bộ lần nào';
+    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
 
     return Scaffold(
       extendBody: true,
@@ -185,7 +187,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         bottom: false,
         child: ListView(
           key: const PageStorageKey('settings_screen_list'),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+          padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
           children: [
             Text(
               'Cá nhân & Cài đặt',

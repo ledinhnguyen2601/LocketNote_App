@@ -75,6 +75,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
+    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
 
     return Scaffold(
       extendBody: true,
@@ -85,7 +87,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             onRefresh: _onRefresh,
             child: ListView(
               key: const PageStorageKey('today_screen_list'),
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
+              padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
               children: [
                 // Header
                 Text(

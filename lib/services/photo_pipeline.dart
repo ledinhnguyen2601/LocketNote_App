@@ -63,77 +63,17 @@ class PhotoPipeline {
       }
     }
 
-    // 2. Burn watermark using dart:ui Canvas and TextPainter (Supports Vietnamese diacritics - Part 3.3)
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-
-    // Draw scaled background image
-    final srcRect = Rect.fromLTWH(0, 0, originalImage.width.toDouble(), originalImage.height.toDouble());
-    final dstRect = Rect.fromLTWH(0, 0, targetWidth.toDouble(), targetHeight.toDouble());
-    canvas.drawImageRect(originalImage, srcRect, dstRect, Paint()..filterQuality = FilterQuality.medium);
-
-    // Prepare watermark lines
-    final line1 = AppDateFormat.formatDateTime(takenAtUtcMs);
-    String line2;
-    if (address != null && address.trim().isNotEmpty) {
-      line2 = address.trim();
-    } else if (lat != null && lng != null) {
-      line2 = '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
-    } else {
-      line2 = 'Không có vị trí';
-    }
-
-    // Font size ~3.2% of image width
-    final fontSize = targetWidth * 0.032;
-    final padding = targetWidth * 0.04;
-
-    const shadow = Shadow(
-      color: Color(0xD9000000),
-      offset: Offset(2, 2),
-      blurRadius: 4,
+    // 2. Burn watermark using dart:ui Canvas and TextPainter (Permanently drawn onto pixels - Part 3.3 & T6 c)
+    final watermarkedImage = await createWatermarkedImage(
+      originalImage: originalImage,
+      takenAtUtcMs: takenAtUtcMs,
+      address: address,
+      lat: lat,
+      lng: lng,
+      targetWidth: targetWidth,
+      targetHeight: targetHeight,
     );
 
-    final textSpan = TextSpan(
-      children: [
-        TextSpan(
-          text: '$line1\n',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w600,
-            fontFamily: 'BeVietnamPro',
-            shadows: const [shadow],
-          ),
-        ),
-        TextSpan(
-          text: line2,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: fontSize * 0.9,
-            fontWeight: FontWeight.w400,
-            fontFamily: 'BeVietnamPro',
-            shadows: const [shadow],
-          ),
-        ),
-      ],
-    );
-
-    final textPainter = TextPainter(
-      text: textSpan,
-      textAlign: TextAlign.left,
-      textDirection: TextDirection.ltr,
-      maxLines: 3,
-    );
-    textPainter.layout(maxWidth: targetWidth - (padding * 2));
-
-    final textOffset = Offset(
-      padding,
-      targetHeight - textPainter.height - padding,
-    );
-    textPainter.paint(canvas, textOffset);
-
-    final picture = recorder.endRecording();
-    final watermarkedImage = await picture.toImage(targetWidth, targetHeight);
     final byteData = await watermarkedImage.toByteData(format: ui.ImageByteFormat.png);
     final watermarkedPngBytes = byteData!.buffer.asUint8List();
 
@@ -183,6 +123,91 @@ class PhotoPipeline {
       photoPath: photoPath,
       thumbPath: thumbPath,
     );
+  }
+
+  /// Renders and permanently burns the Vietnamese diacritic watermark into image canvas pixels (T6 c).
+  static Future<ui.Image> createWatermarkedImage({
+    required ui.Image originalImage,
+    required int takenAtUtcMs,
+    String? address,
+    double? lat,
+    double? lng,
+    int? targetWidth,
+    int? targetHeight,
+  }) async {
+    final w = targetWidth ?? originalImage.width;
+    final h = targetHeight ?? originalImage.height;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    // Draw scaled background image
+    final srcRect = Rect.fromLTWH(0, 0, originalImage.width.toDouble(), originalImage.height.toDouble());
+    final dstRect = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+    canvas.drawImageRect(originalImage, srcRect, dstRect, Paint()..filterQuality = FilterQuality.medium);
+
+    // Prepare watermark lines
+    final line1 = AppDateFormat.formatDateTime(takenAtUtcMs);
+    String line2;
+    if (address != null && address.trim().isNotEmpty) {
+      line2 = address.trim();
+    } else if (lat != null && lng != null) {
+      line2 = '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+    } else {
+      line2 = 'Không có vị trí';
+    }
+
+    // Font size ~3.2% of image width
+    final fontSize = w * 0.032;
+    final padding = w * 0.04;
+
+    const shadow = Shadow(
+      color: Color(0xD9000000),
+      offset: Offset(2, 2),
+      blurRadius: 4,
+    );
+
+    final textSpan = TextSpan(
+      children: [
+        TextSpan(
+          text: '$line1\n',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w600,
+            fontFamily: 'BeVietnamPro',
+            shadows: const [shadow],
+          ),
+        ),
+        TextSpan(
+          text: line2,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: fontSize * 0.9,
+            fontWeight: FontWeight.w400,
+            fontFamily: 'BeVietnamPro',
+            shadows: const [shadow],
+          ),
+        ),
+      ],
+    );
+
+    final textPainter = TextPainter(
+      text: textSpan,
+      textAlign: TextAlign.left,
+      textDirection: TextDirection.ltr,
+      maxLines: 3,
+    );
+    textPainter.layout(maxWidth: w - (padding * 2));
+
+    final textOffset = Offset(
+      padding,
+      h - textPainter.height - padding,
+    );
+    textPainter.paint(canvas, textOffset);
+
+    final picture = recorder.endRecording();
+    return picture.toImage(w, h);
   }
 }
 

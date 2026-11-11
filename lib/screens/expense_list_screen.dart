@@ -183,6 +183,8 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     final budget = settings.monthlyBudgetVnd;
     final budgetProgress = budget > 0 ? (_monthTotalVnd / budget).clamp(0.0, 1.0) : 0.0;
     final budgetPercentInt = budget > 0 ? ((_monthTotalVnd / budget) * 100).toInt() : 0;
+    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
 
     Color progressColor;
     if (budget > 0 && _monthTotalVnd >= budget) {
@@ -395,7 +397,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                 )
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPadding),
                   sliver: SliverList(
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
