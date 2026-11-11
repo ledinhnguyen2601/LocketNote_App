@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/expense_repository.dart';
+import '../data/settings_store.dart';
 import '../models/expense.dart';
+import '../services/auth_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
@@ -52,6 +55,22 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     }
   }
 
+  Future<void> _onRefresh() async {
+    final user = ref.read(authStateProvider).value;
+    final settings = ref.read(settingsProvider);
+    if (user != null) {
+      await ref.read(syncEngineProvider).syncNow(
+            user: user,
+            settings: settings,
+            isManual: true,
+            onSyncSuccess: (timestamp) {
+              ref.read(settingsProvider.notifier).setLastSyncAt(timestamp);
+            },
+          );
+    }
+    await _loadTodayExpenses();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -63,7 +82,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         child: SafeArea(
           bottom: false,
           child: RefreshIndicator(
-            onRefresh: _loadTodayExpenses,
+            onRefresh: _onRefresh,
             child: ListView(
               key: const PageStorageKey('today_screen_list'),
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),

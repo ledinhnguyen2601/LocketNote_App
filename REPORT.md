@@ -587,6 +587,35 @@
 - **How to Test**:
   - Sign in with account A, add expenses. Sign out (warning dialog triggers if unsynced). Sign in with account B: account B sees an empty list and cannot access account A's records.
 
+## T3: Real Sync Engine
+- **Root Cause**:
+  1. Failed sync operations previously did not retain or surface specific error descriptions on the expense model, leaving users without clarity on root causes (e.g. invalid imgBB API key, network timeout).
+  2. Sync triggers were limited; app resume, network reconnect, and pull-to-refresh on Today and ExpenseList screens did not automatically trigger background sync checks.
+  3. Upload order needed strict enforcement: imgBB upload -> persist URLs locally -> Firestore write -> mark synced.
+- **Files Changed**:
+  - `lib/services/sync_engine.dart`: Enforced sequential upload flow; stored error messages on `SyncStatusInfo.lastError` and record `lastError` column; added unhandled exception propagation; added per-user sync scoping.
+  - `lib/screens/main_home_screen.dart`: Added sync listeners on app startup (`addPostFrameCallback`), app resume (`WidgetsBindingObserver.didChangeAppLifecycleState`), and network reconnect (`isOnlineProvider`).
+  - `lib/screens/today_screen.dart`: Wrapped layout in `RefreshIndicator` triggering `syncEngine.syncPending()`.
+  - `lib/screens/expense_list_screen.dart`: Wrapped layout in `RefreshIndicator` triggering `syncEngine.syncPending()`.
+  - `test/unit/sync_engine_test.dart`: Added unit tests verifying error persistence, backoff, and state transitions without swallowing exceptions.
+- **How to Test**:
+  - Add an expense offline. Pull down to refresh on Today or ExpenseList screen, or turn Wi-Fi back on. Check `SyncSheet` to verify sync state updates and detailed error messages if sync fails.
+
+## T4: Two Separate Sync Toggles
+- **Root Cause**:
+  1. The single `wifiOnlySync` preference did not provide independent control for Wi-Fi and cellular 4G/5G data connections.
+  2. Users lacked a warning dialog when manually initiating sync over cellular data while cellular sync was toggled off.
+- **Files Changed**:
+  - `lib/models/app_settings.dart`: Replaced `wifiOnlySync` with `syncOverWifi` (default `true`) and `syncOverMobileData` (default `false`).
+  - `lib/data/settings_store.dart`: Added migration mapping legacy `wifi_only_sync` to the new dual keys; persisted both keys.
+  - `lib/services/sync_engine.dart`: Evaluated active network connection against the respective toggle (`ConnectivityResult.wifi` vs `ConnectivityResult.mobile`); prevented automatic sync when disallowed by network type.
+  - `lib/screens/settings_screen.dart`: Replaced single toggle with two separate switches ("Đồng bộ qua Wi-Fi" and "Đồng bộ qua 4G / 5G"); added confirmation dialog ("Bạn đang dùng 4G...") before manual sync if mobile sync is disabled.
+  - `lib/screens/sync_sheet.dart`: Displayed both toggles; added confirmation dialog before manual sync if on mobile data and mobile sync is off.
+  - `test/unit/sync_engine_test.dart`: Added test assertions verifying dual toggle behavior.
+- **How to Test**:
+  - Open Settings or SyncSheet. Toggle "Đồng bộ qua Wi-Fi" and "Đồng bộ qua 4G / 5G". Connect to mobile data with 4G/5G sync turned off: tap "Đồng bộ ngay" and confirm the warning dialog appears.
+
+
 
 
 

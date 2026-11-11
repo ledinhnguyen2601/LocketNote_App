@@ -6,7 +6,8 @@ class SettingsStore extends Notifier<AppSettings> {
   static const String _keyThemeMode = 'app_theme_mode';
   static const String _keyMonthlyBudget = 'app_monthly_budget';
   static const String _keyPhotoQuality = 'app_photo_quality';
-  static const String _keyWifiOnlySync = 'app_wifi_only_sync';
+  static const String _keySyncOverWifi = 'app_sync_over_wifi';
+  static const String _keySyncOverMobileData = 'app_sync_over_mobile_data';
   static const String _keyLastSyncAt = 'app_last_sync_at';
 
   @override
@@ -21,14 +22,28 @@ class SettingsStore extends Notifier<AppSettings> {
       final themeMode = prefs.getString(_keyThemeMode) ?? 'system';
       final monthlyBudget = prefs.getInt(_keyMonthlyBudget) ?? 10000000;
       final photoQualityStr = prefs.getString(_keyPhotoQuality) ?? 'balanced';
-      final wifiOnlySync = prefs.getBool(_keyWifiOnlySync) ?? false;
+
+      bool syncOverWifi = prefs.getBool(_keySyncOverWifi) ?? true;
+      bool syncOverMobileData;
+      if (prefs.containsKey(_keySyncOverMobileData)) {
+        syncOverMobileData = prefs.getBool(_keySyncOverMobileData) ?? false;
+      } else if (prefs.containsKey('app_wifi_only_sync')) {
+        // Migration: old wifi-only = true means mobile OFF (Part 1, Task T4)
+        final oldWifiOnly = prefs.getBool('app_wifi_only_sync') ?? true;
+        syncOverMobileData = !oldWifiOnly;
+        await prefs.setBool(_keySyncOverMobileData, syncOverMobileData);
+      } else {
+        syncOverMobileData = false;
+      }
+
       final lastSyncAt = prefs.getInt(_keyLastSyncAt);
 
       state = AppSettings(
         themeMode: themeMode,
         monthlyBudgetVnd: monthlyBudget,
         photoQuality: PhotoQuality.fromString(photoQualityStr),
-        wifiOnlySync: wifiOnlySync,
+        syncOverWifi: syncOverWifi,
+        syncOverMobileData: syncOverMobileData,
         lastSyncAt: lastSyncAt,
       );
     } catch (_) {}
@@ -52,10 +67,16 @@ class SettingsStore extends Notifier<AppSettings> {
     await prefs.setString(_keyPhotoQuality, quality.name);
   }
 
-  Future<void> setWifiOnlySync(bool wifiOnly) async {
-    state = state.copyWith(wifiOnlySync: wifiOnly);
+  Future<void> setSyncOverWifi(bool enabled) async {
+    state = state.copyWith(syncOverWifi: enabled);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyWifiOnlySync, wifiOnly);
+    await prefs.setBool(_keySyncOverWifi, enabled);
+  }
+
+  Future<void> setSyncOverMobileData(bool enabled) async {
+    state = state.copyWith(syncOverMobileData: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keySyncOverMobileData, enabled);
   }
 
   Future<void> setLastSyncAt(int timestampUtcMs) async {
@@ -66,4 +87,3 @@ class SettingsStore extends Notifier<AppSettings> {
 }
 
 final settingsProvider = NotifierProvider<SettingsStore, AppSettings>(SettingsStore.new);
-

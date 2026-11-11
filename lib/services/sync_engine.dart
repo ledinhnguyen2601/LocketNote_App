@@ -20,11 +20,13 @@ class SyncStatusInfo {
   final SyncEngineState state;
   final int pendingCount;
   final String? lastMessage;
+  final String? lastError;
 
   const SyncStatusInfo({
     this.state = SyncEngineState.idle,
     this.pendingCount = 0,
     this.lastMessage,
+    this.lastError,
   });
 }
 
@@ -49,38 +51,22 @@ class SyncEngine {
         _firestore = firestore ?? FirestoreService(),
         _connectivity = connectivity ?? Connectivity();
 
-  /// Calculates backoff required duration in ms based on retryCount (Part 4.5).
-  int _getBackoffMs(int retryCount) {
-    switch (retryCount) {
-      case 1:
-        return 1 * 60 * 1000; // 1 min
-      case 2:
-        return 5 * 60 * 1000; // 5 mins
-      case 3:
-        return 15 * 60 * 1000; // 15 mins
-      case 4:
-        return 60 * 60 * 1000; // 60 mins
-      default:
-        return 24 * 60 * 60 * 1000; // 24 hours (manual retry required after 5)
-    }
-  }
+  bool get isSyncing => _isSyncing;
 
-  /// Triggers a synchronization run (Part 4.4 & 4.5).
-  /// [isManual] is true when triggered by "Đồng bộ ngay" or "Thử lại".
+  /// Main sync execution flow (Parts 4.4, 4.5 & Tasks T3, T4).
   Future<void> syncNow({
     required AppUser? user,
     required AppSettings settings,
-    Function(int timestampUtcMs)? onSyncSuccess,
     bool isManual = false,
+    void Function(int timestamp)? onSyncSuccess,
   }) async {
     if (_isSyncing) {
-      debugPrint('SyncEngine: Sync already in progress, skipping.');
+      debugPrint('SyncEngine: Already syncing, skipped concurrent trigger.');
       return;
     }
 
-    // Must be logged in to sync with cloud
     if (user == null) {
-      debugPrint('SyncEngine: User unauthenticated, skipping cloud sync.');
+      debugPrint('SyncEngine: No user logged in, skipping sync.');
       return;
     }
 
@@ -98,39 +84,57 @@ class SyncEngine {
       return;
     }
 
-    // Respect "Chỉ đồng bộ khi dùng Wi-Fi" setting
-    if (settings.wifiOnlySync && !connectivityResults.contains(ConnectivityResult.wifi)) {
-      debugPrint('SyncEngine: Mobile network detected and wifiOnlySync is true, skipping sync.');
-      return;
+    final isWifi = connectivityResults.contains(ConnectivityResult.wifi);
+    final isMobile = connectivityResults.contains(ConnectivityResult.mobile);
+
+    // Respect Wi-Fi / Mobile data toggles for automatic sync (Task T4)
+    if (!isManual) {
+      if (isWifi && !settings.syncOverWifi) {
+        debugPrint('SyncEngine: Wi-Fi connected but syncOverWifi is OFF, skipping automatic sync.');
+        return;
+      }
+      if (isMobile && !settings.syncOverMobileData) {
+        debugPrint('SyncEngine: Mobile data connected but syncOverMobileData is OFF, skipping automatic sync.');
+        return;
+      }
+      if (!isWifi && !isMobile && !settings.syncOverWifi) {
+        return;
+      }
     }
 
     _isSyncing = true;
-    _statusController.add(const SyncStatusInfo(state: SyncEngineState.syncing, lastMessage: 'Đang chuẩn bị đồng bộ...'));
+    _statusController.add(const SyncStatusInfo(
+      state: SyncEngineState.syncing,
+      lastMessage: 'Đang chuẩn bị đồng bộ...',
+    ));
 
     try {
       // 1. Reset any records stuck in 'syncing' from app crash (Part 4.4)
       await _repo.resetStuckSyncing();
 
       // 2. First login on new device: restore from cloud if local DB is empty (Part 3.7)
-      final localTotal = await _repo.getTotalCount();
+      final localTotal = await _repo.getTotalCount(uid: user.uid);
       if (localTotal == 0) {
-        _statusController.add(const SyncStatusInfo(state: SyncEngineState.syncing, lastMessage: 'Đang khôi phục dữ liệu từ đám mây...'));
+        _statusController.add(const SyncStatusInfo(
+          state: SyncEngineState.syncing,
+          lastMessage: 'Đang khôi phục dữ liệu từ đám mây...',
+        ));
         try {
           final cloudRecords = await _firestore.fetchExpensesForRestore(user.uid, limit: 100);
           for (final exp in cloudRecords) {
-            await _repo.insert(exp);
+            await _repo.insert(exp.copyWith(ownerUid: user.uid));
           }
         } catch (e) {
           debugPrint('SyncEngine restore error: $e');
         }
       }
 
-      // 3. Process pending sync queue in batches of max 5 sequentially (Part 4.5)
-      final pendingExpenses = await _repo.getPendingSyncExpenses(limit: 5);
+      // 3. Process pending sync queue in batches of max 5 sequentially (Part 4.5 & Task T3)
+      final pendingExpenses = await _repo.getPendingSyncExpenses(uid: user.uid, limit: 5);
       final now = DateTime.now().toUtc().millisecondsSinceEpoch;
 
       for (final exp in pendingExpenses) {
-        // Check backoff rule for failed records
+        // Check backoff rule for failed records (only during auto sync)
         if (!isManual && exp.retryCount > 0) {
           if (exp.retryCount >= 5) {
             // Stays failed until manual retry
@@ -175,14 +179,17 @@ class SyncEngine {
                     thumbUrl: thumbUrl,
                   );
                 } catch (imgError) {
-                  // Distinguish network connection loss from real errors
                   final errStr = imgError.toString();
                   if (errStr.contains('SocketException') || errStr.contains('TimeoutException')) {
-                    // Revert to pending without incrementing retry count
                     await _repo.update(exp.copyWith(syncStatus: 'pending'));
                     break; // Stop batch on network loss
                   } else {
                     await _repo.markFailed(exp.id, errStr);
+                    _statusController.add(SyncStatusInfo(
+                      state: SyncEngineState.error,
+                      lastMessage: 'Lỗi tải ảnh: $errStr',
+                      lastError: errStr,
+                    ));
                     continue;
                   }
                 }
@@ -196,6 +203,7 @@ class SyncEngine {
             ));
 
             final toSave = exp.copyWith(
+              ownerUid: user.uid,
               imageUrl: imageUrl,
               imageDeleteUrl: imageDeleteUrl,
               thumbUrl: thumbUrl,
@@ -240,13 +248,18 @@ class SyncEngine {
             break;
           } else {
             await _repo.markFailed(exp.id, errStr);
+            _statusController.add(SyncStatusInfo(
+              state: SyncEngineState.error,
+              lastMessage: 'Lỗi: $errStr',
+              lastError: errStr,
+            ));
           }
         }
       }
 
       // 4. Offline reverse geocoding backfill (Part 3.6)
       try {
-        final recordsWithoutAddress = await _repo.getExpensesWithoutAddress();
+        final recordsWithoutAddress = await _repo.getExpensesWithoutAddress(uid: user.uid);
         for (final exp in recordsWithoutAddress) {
           if (exp.lat != null && exp.lng != null) {
             final address = await LocationService.reverseGeocode(exp.lat!, exp.lng!);
@@ -267,32 +280,46 @@ class SyncEngine {
       final finishTime = DateTime.now().toUtc().millisecondsSinceEpoch;
       onSyncSuccess?.call(finishTime);
 
-      final remainingPending = await _repo.getPendingSyncCount();
+      final remainingPending = await _repo.getPendingSyncCount(uid: user.uid);
       _statusController.add(SyncStatusInfo(
         state: SyncEngineState.idle,
         pendingCount: remainingPending,
         lastMessage: 'Đồng bộ hoàn tất',
       ));
-    } catch (globalError) {
-      debugPrint('SyncEngine global error: $globalError');
-      final remainingPending = await _repo.getPendingSyncCount();
+    } catch (e) {
+      debugPrint('SyncEngine global error: $e');
       _statusController.add(SyncStatusInfo(
         state: SyncEngineState.error,
-        pendingCount: remainingPending,
-        lastMessage: 'Lỗi: $globalError',
+        lastMessage: 'Lỗi đồng bộ: $e',
+        lastError: e.toString(),
       ));
     } finally {
       _isSyncing = false;
     }
   }
 
-  void dispose() {
-    _statusController.close();
+  /// Calculates backoff in milliseconds: 1m, 5m, 15m, 60m (Part 4.5).
+  int _getBackoffMs(int retryCount) {
+    switch (retryCount) {
+      case 1:
+        return 1 * 60 * 1000; // 1 min
+      case 2:
+        return 5 * 60 * 1000; // 5 min
+      case 3:
+        return 15 * 60 * 1000; // 15 min
+      case 4:
+      default:
+        return 60 * 60 * 1000; // 60 min
+    }
   }
 }
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
-  final engine = SyncEngine();
-  ref.onDispose(engine.dispose);
-  return engine;
+  final repo = ref.watch(expenseRepositoryProvider);
+  return SyncEngine(repo: repo);
+});
+
+final syncStatusProvider = StreamProvider<SyncStatusInfo>((ref) {
+  final engine = ref.watch(syncEngineProvider);
+  return engine.statusStream;
 });

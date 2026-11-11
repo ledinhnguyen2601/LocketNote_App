@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/expense_repository.dart';
@@ -126,9 +127,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _triggerSyncNow() async {
+    final connectivity = Connectivity();
+    List<ConnectivityResult> results;
+    try {
+      results = await connectivity.checkConnectivity();
+    } catch (_) {
+      results = [ConnectivityResult.none];
+    }
+
+    final isMobile = results.contains(ConnectivityResult.mobile);
+    final settings = ref.read(settingsProvider);
+
+    if (isMobile && !settings.syncOverMobileData && mounted) {
+      final proceed = await ConfirmDialog.show(
+        context,
+        title: 'Đồng bộ qua dữ liệu di động',
+        message: 'Tính năng đồng bộ qua dữ liệu di động đang TẮT. Bạn có muốn tiếp tục đồng bộ bằng mạng 4G/5G không?',
+        confirmText: 'Đồng bộ ngay',
+        cancelText: 'Hủy',
+      );
+      if (proceed != true) return;
+    }
+
     setState(() => _isSyncing = true);
     final user = ref.read(authStateProvider).value;
-    final settings = ref.read(settingsProvider);
 
     await ref.read(syncEngineProvider).syncNow(
           user: user,
@@ -392,14 +414,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      'Chỉ đồng bộ khi dùng Wi-Fi',
+                      'Đồng bộ qua Wi-Fi',
                       style: AppTextStyles.body.copyWith(
                         color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                       ),
                     ),
-                    value: settings.wifiOnlySync,
+                    subtitle: Text(
+                      'Tự động đồng bộ dữ liệu khi kết nối Wi-Fi',
+                      style: AppTextStyles.caption.copyWith(
+                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                      ),
+                    ),
+                    value: settings.syncOverWifi,
                     onChanged: (val) {
-                      ref.read(settingsProvider.notifier).setWifiOnlySync(val);
+                      ref.read(settingsProvider.notifier).setSyncOverWifi(val);
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Đồng bộ qua dữ liệu di động (4G/5G)',
+                      style: AppTextStyles.body.copyWith(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Cho phép tự động tải ảnh và đồng bộ qua 4G/5G',
+                      style: AppTextStyles.caption.copyWith(
+                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                      ),
+                    ),
+                    value: settings.syncOverMobileData,
+                    onChanged: (val) {
+                      ref.read(settingsProvider.notifier).setSyncOverMobileData(val);
                     },
                   ),
                   const SizedBox(height: 10),

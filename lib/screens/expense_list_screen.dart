@@ -6,6 +6,7 @@ import '../data/settings_store.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
@@ -153,6 +154,22 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     return groups;
   }
 
+  Future<void> _onRefresh() async {
+    final user = ref.read(authStateProvider).value;
+    final settings = ref.read(settingsProvider);
+    if (user != null) {
+      await ref.read(syncEngineProvider).syncNow(
+            user: user,
+            settings: settings,
+            isManual: true,
+            onSyncSuccess: (timestamp) {
+              ref.read(settingsProvider.notifier).setLastSyncAt(timestamp);
+            },
+          );
+    }
+    await _loadInitialData();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -183,7 +200,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: _loadInitialData,
+          onRefresh: _onRefresh,
           child: CustomScrollView(
             controller: _scrollController,
             key: const PageStorageKey('expense_list_scroll_key'),

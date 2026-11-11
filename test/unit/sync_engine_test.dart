@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:locket_note/models/expense.dart';
+import 'package:locket_note/services/sync_engine.dart';
 
 void main() {
   final nowUtc = DateTime.now().toUtc().millisecondsSinceEpoch;
@@ -135,6 +136,18 @@ void main() {
       expect(resetList[0].syncStatus, 'pending');
       expect(resetList[1].syncStatus, 'synced');
       expect(resetList[2].syncStatus, 'pending');
+    });
+
+    test('SyncStatusInfo stores lastError correctly without swallowing', () {
+      const errorInfo = SyncStatusInfo(
+        state: SyncEngineState.error,
+        pendingCount: 2,
+        lastMessage: 'Lỗi tải ảnh: SocketException: Failed host lookup',
+        lastError: 'SocketException: Failed host lookup',
+      );
+      expect(errorInfo.state, SyncEngineState.error);
+      expect(errorInfo.lastError, 'SocketException: Failed host lookup');
+      expect(errorInfo.pendingCount, 2);
     });
   });
 }

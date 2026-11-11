@@ -53,14 +53,16 @@ class AppSettings {
   final String themeMode; // 'system' | 'light' | 'dark'
   final int monthlyBudgetVnd;
   final PhotoQuality photoQuality;
-  final bool wifiOnlySync;
+  final bool syncOverWifi; // default true
+  final bool syncOverMobileData; // default false
   final int? lastSyncAt; // UTC ms
 
   const AppSettings({
     this.themeMode = 'system',
     this.monthlyBudgetVnd = 10000000, // 10 million VND default
     this.photoQuality = PhotoQuality.balanced,
-    this.wifiOnlySync = false,
+    this.syncOverWifi = true,
+    this.syncOverMobileData = false,
     this.lastSyncAt,
   });
 
@@ -68,16 +70,17 @@ class AppSettings {
     String? themeMode,
     int? monthlyBudgetVnd,
     PhotoQuality? photoQuality,
-    bool? wifiOnlySync,
+    bool? syncOverWifi,
+    bool? syncOverMobileData,
     int? lastSyncAt,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       monthlyBudgetVnd: monthlyBudgetVnd ?? this.monthlyBudgetVnd,
       photoQuality: photoQuality ?? this.photoQuality,
-      wifiOnlySync: wifiOnlySync ?? this.wifiOnlySync,
+      syncOverWifi: syncOverWifi ?? this.syncOverWifi,
+      syncOverMobileData: syncOverMobileData ?? this.syncOverMobileData,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
     );
   }
 }
-
