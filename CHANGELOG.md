@@ -10,3 +10,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Real Firebase, per-user data, dual sync toggles, permission fix, release signing
 - APK Size: 22.41 MB (23496204 bytes)
 - APK SHA-256: A19CB9610DE91DE98392D825F245050E51D29F53F84626F362D3B998C57BB662
+
+## [1.1.1+3] - 2026-11-11
+- Fix Google Sign-In serverClientId
+- APK Size: 22.41 MB (23496672 bytes)
+- APK SHA-256: 2953DA8F472F64417615854AF1775AC49EA55270499C81589B18F619EFCA9297
