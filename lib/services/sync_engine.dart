@@ -37,9 +37,16 @@ class SyncEngine {
   final Connectivity _connectivity;
 
   bool _isSyncing = false;
+  SyncStatusInfo _currentStatus = const SyncStatusInfo();
   final StreamController<SyncStatusInfo> _statusController = StreamController<SyncStatusInfo>.broadcast();
 
   Stream<SyncStatusInfo> get statusStream => _statusController.stream;
+  SyncStatusInfo get currentStatus => _currentStatus;
+
+  void _emitStatus(SyncStatusInfo info) {
+    _currentStatus = info;
+    _statusController.add(info);
+  }
 
   SyncEngine({
     ExpenseRepository? repo,
@@ -103,7 +110,7 @@ class SyncEngine {
     }
 
     _isSyncing = true;
-    _statusController.add(const SyncStatusInfo(
+    _emitStatus(const SyncStatusInfo(
       state: SyncEngineState.syncing,
       lastMessage: 'Đang chuẩn bị đồng bộ...',
     ));
@@ -115,7 +122,7 @@ class SyncEngine {
       // 2. First login on new device: restore from cloud if local DB is empty (Part 3.7)
       final localTotal = await _repo.getTotalCount(uid: user.uid);
       if (localTotal == 0) {
-        _statusController.add(const SyncStatusInfo(
+        _emitStatus(const SyncStatusInfo(
           state: SyncEngineState.syncing,
           lastMessage: 'Đang khôi phục dữ liệu từ đám mây...',
         ));
@@ -160,7 +167,7 @@ class SyncEngine {
             if ((imageUrl == null || imageUrl.isEmpty) && exp.localImagePath != null) {
               final imageFile = File(exp.localImagePath!);
               if (imageFile.existsSync()) {
-                _statusController.add(SyncStatusInfo(
+                _emitStatus(SyncStatusInfo(
                   state: SyncEngineState.syncing,
                   lastMessage: 'Đang tải ảnh "${exp.title}" lên imgBB...',
                 ));
@@ -185,7 +192,7 @@ class SyncEngine {
                     break; // Stop batch on network loss
                   } else {
                     await _repo.markFailed(exp.id, errStr);
-                    _statusController.add(SyncStatusInfo(
+                    _emitStatus(SyncStatusInfo(
                       state: SyncEngineState.error,
                       lastMessage: 'Lỗi tải ảnh: $errStr',
                       lastError: errStr,
@@ -197,7 +204,7 @@ class SyncEngine {
             }
 
             // Step 2: Write to Firestore at locketnote_users/{uid}/expenses/{id}
-            _statusController.add(SyncStatusInfo(
+            _emitStatus(SyncStatusInfo(
               state: SyncEngineState.syncing,
               lastMessage: 'Đang lưu "${exp.title}" lên Firestore...',
             ));
@@ -220,7 +227,7 @@ class SyncEngine {
             );
           } else {
             // Record marked for soft deletion: remove from Firestore & cleanup local files
-            _statusController.add(SyncStatusInfo(
+            _emitStatus(SyncStatusInfo(
               state: SyncEngineState.syncing,
               lastMessage: 'Đang xóa "${exp.title}"...',
             ));
@@ -248,7 +255,7 @@ class SyncEngine {
             break;
           } else {
             await _repo.markFailed(exp.id, errStr);
-            _statusController.add(SyncStatusInfo(
+            _emitStatus(SyncStatusInfo(
               state: SyncEngineState.error,
               lastMessage: 'Lỗi: $errStr',
               lastError: errStr,
@@ -281,14 +288,14 @@ class SyncEngine {
       onSyncSuccess?.call(finishTime);
 
       final remainingPending = await _repo.getPendingSyncCount(uid: user.uid);
-      _statusController.add(SyncStatusInfo(
+      _emitStatus(SyncStatusInfo(
         state: SyncEngineState.idle,
         pendingCount: remainingPending,
         lastMessage: 'Đồng bộ hoàn tất',
       ));
     } catch (e) {
       debugPrint('SyncEngine global error: $e');
-      _statusController.add(SyncStatusInfo(
+      _emitStatus(SyncStatusInfo(
         state: SyncEngineState.error,
         lastMessage: 'Lỗi đồng bộ: $e',
         lastError: e.toString(),

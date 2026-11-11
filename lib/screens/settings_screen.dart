@@ -1,6 +1,9 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import '../config/secrets.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/app_settings.dart';
@@ -27,6 +30,63 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isSyncing = false;
+  bool _isDiagnosticsExpanded = false;
+  String _versionString = 'v1.1.0 (Build 2)';
+  int _pendingCount = 0;
+  int _failedCount = 0;
+  String _networkType = 'Đang kiểm tra...';
+  String _lastSyncError = 'Không có lỗi';
+  bool _firebaseConnected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAppInfo();
+    _loadDiagnostics();
+  }
+
+  Future<void> _loadAppInfo() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(() {
+          _versionString = 'v${info.version} (Build ${info.buildNumber})';
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadDiagnostics() async {
+    try {
+      final user = ref.read(authStateProvider).value;
+      final repo = ref.read(expenseRepositoryProvider);
+      final pending = await repo.getPendingSyncExpenses(uid: user?.uid);
+      final pCount = pending.where((e) => e.syncStatus == 'pending').length;
+      final fCount = pending.where((e) => e.syncStatus == 'failed').length;
+
+      final conn = await Connectivity().checkConnectivity();
+      String netStr = 'Không có mạng';
+      if (conn.contains(ConnectivityResult.wifi)) {
+        netStr = 'Wi-Fi';
+      } else if (conn.contains(ConnectivityResult.mobile)) {
+        netStr = '4G / 5G';
+      }
+
+      final syncEngine = ref.read(syncEngineProvider);
+      final lastErr = syncEngine.currentStatus.lastError ?? 'Không có lỗi';
+      final fbConnected = Firebase.apps.isNotEmpty;
+
+      if (mounted) {
+        setState(() {
+          _pendingCount = pCount;
+          _failedCount = fCount;
+          _networkType = netStr;
+          _lastSyncError = lastErr;
+          _firebaseConnected = fbConnected;
+        });
+      }
+    } catch (_) {}
+  }
 
   void _showBudgetDialog(int currentBudget) {
     int newBudget = currentBudget;
@@ -483,18 +543,149 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 20),
 
-            // Version info footer
+            // Version info footer (T7 a: Read dynamically from app package)
             Center(
               child: Text(
-                'Locket Note v1.0.0 (Build 1) · Offline-first Photo Spending Journal',
+                'Locket Note $_versionString · Offline-first Photo Spending Journal',
                 style: AppTextStyles.caption.copyWith(
                   color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
                 ),
                 textAlign: TextAlign.center,
               ),
             ),
+            const SizedBox(height: 16),
+
+            // Collapsible Diagnostics Card (T7 b)
+            GlassCard(
+              borderRadius: 20,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      setState(() => _isDiagnosticsExpanded = !_isDiagnosticsExpanded);
+                      if (_isDiagnosticsExpanded) _loadDiagnostics();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.monitor_heart_outlined,
+                            size: 20,
+                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Chẩn đoán kết nối',
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            _isDiagnosticsExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_isDiagnosticsExpanded) ...[
+                    const SizedBox(height: 12),
+                    Divider(
+                      height: 1,
+                      color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildDiagnosticRow(
+                      label: 'Phiên bản:',
+                      value: _versionString,
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Firebase:',
+                      value: _firebaseConnected ? 'Đã kết nối' : 'Chưa cấu hình',
+                      valueColor: _firebaseConnected
+                          ? (isDark ? AppColors.darkSuccess : AppColors.lightSuccess)
+                          : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Tài khoản:',
+                      value: user?.email ?? 'Chưa đăng nhập',
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Mạng kết nối:',
+                      value: _networkType,
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Hàng đợi đồng bộ:',
+                      value: '$_pendingCount chờ / $_failedCount lỗi',
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Lỗi đồng bộ gần nhất:',
+                      value: _lastSyncError,
+                      valueColor: _lastSyncError != 'Không có lỗi'
+                          ? (isDark ? AppColors.darkDanger : AppColors.lightDanger)
+                          : null,
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Khóa imgBB API:',
+                      value: AppSecrets.hasImgbbApiKey ? 'Đã cấu hình' : 'Chưa cấu hình',
+                      valueColor: AppSecrets.hasImgbbApiKey
+                          ? (isDark ? AppColors.darkSuccess : AppColors.lightSuccess)
+                          : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                      isDark: isDark,
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildDiagnosticRow({
+    required String label,
+    required String value,
+    Color? valueColor,
+    required bool isDark,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: AppTextStyles.caption.copyWith(
+                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: AppTextStyles.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

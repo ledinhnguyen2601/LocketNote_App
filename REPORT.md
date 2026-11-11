@@ -649,6 +649,30 @@
   - Scroll to the bottom of all 4 tabs: verify the last tile is fully visible above the floating glass bar.
   - Run `flutter test test/unit/photo_pipeline_test.dart`: verify watermark burns permanently into pixel buffer.
 
+## T7: Version and Diagnostics in Settings
+- **Root Cause**:
+  1. The app version displayed in `SettingsScreen` was hard-coded as `"v1.0.0 (Build 1)"`, which did not reflect the real package version or Gradle build number.
+  2. Users lacked an integrated diagnostic view to quickly troubleshoot network connectivity, Firebase connection status, pending/failed sync counts, last sync errors, and imgBB API configuration.
+- **Package Addition Justification**:
+  - Added `package_info_plus: ^10.2.2` to `pubspec.yaml` per task specification T7 a. It is the official Flutter Community Plus plugin used to query runtime application package metadata (version name, version code/build number) directly from Android's `PackageManager`.
+- **Files Changed**:
+  - `pubspec.yaml`: Added `package_info_plus: ^10.2.2`.
+  - `lib/services/sync_engine.dart`: Added `currentStatus` getter and `_emitStatus` helper to track the live `SyncStatusInfo` state, including `lastError`.
+  - `lib/screens/settings_screen.dart`:
+    - Replaced hard-coded version with dynamic `_versionString` from `PackageInfo.fromPlatform()`.
+    - Added collapsible `GlassCard` ("Chẩn đoán kết nối") showing:
+      * App version & build number
+      * Firebase connection status ("Đã kết nối" / "Chưa cấu hình")
+      * Signed-in user email (or "Chưa đăng nhập")
+      * Network type ("Wi-Fi", "4G / 5G", or "Không có mạng") via `connectivity_plus`
+      * Pending sync queue & failure counts
+      * Last sync error message (or "Không có lỗi")
+      * imgBB API key configuration status ("Đã cấu hình" / "Chưa cấu hình") without printing the secret key.
+- **How to Test**:
+  - Open "Cá nhân & Cài đặt" tab, scroll down to check the dynamic version string.
+  - Tap "Chẩn đoán kết nối" to expand the diagnostics panel; verify Firebase connection, signed-in email, active network type, sync counts, last error, and imgBB key status ("Đã cấu hình", never exposing the raw key string).
+
+
 
 
 
