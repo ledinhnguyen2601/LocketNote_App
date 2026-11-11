@@ -6,7 +6,7 @@ rules_version = '2';
 //
 // Application: Locket Note (Photo-based spending journal)
 //
-// Collection: users/{uid}/expenses/{expenseId}
+// Collection: locketnote_users/{uid}/expenses/{expenseId}
 // Document ID: expenseId (UUID v4 string matching `id` field)
 // Fields:
 //   - id: string (required, non-empty, matches expenseId, max 64 chars) - Expense UUID
@@ -172,8 +172,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // User expense documents: users/{uid}/expenses/{expenseId}
-    match /users/{uid}/expenses/{expenseId} {
+    // User expense documents: locketnote_users/{uid}/expenses/{expenseId}
+    match /locketnote_users/{uid}/expenses/{expenseId} {
       // Owner can read (single document get and queries scoped to own uid)
       allow read: if isOwner(uid);
 

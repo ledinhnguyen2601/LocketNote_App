@@ -37,7 +37,7 @@ class FirestoreService {
     return _firestore ?? FirebaseFirestore.instance;
   }
 
-  /// Writes an expense to users/{uid}/expenses/{id} with set(merge) (Part 4.5 & 5.3).
+  /// Writes an expense to locketnote_users/{uid}/expenses/{id} with set(merge) (Part 4.5 & 5.3).
   Future<void> saveExpense(String uid, Expense expense) async {
     final fs = _instance;
     if (fs == null) {
@@ -45,7 +45,7 @@ class FirestoreService {
       return;
     }
 
-    final docRef = fs.collection('users').doc(uid).collection('expenses').doc(expense.id);
+    final docRef = fs.collection('locketnote_users').doc(uid).collection('expenses').doc(expense.id);
     final data = expense.toFirestoreMap();
     data['syncedAt'] = FieldValue.serverTimestamp();
 
@@ -55,13 +55,13 @@ class FirestoreService {
     );
   }
 
-  /// Deletes an expense from users/{uid}/expenses/{id} (Part 4.5 & 5.3).
+  /// Deletes an expense from locketnote_users/{uid}/expenses/{id} (Part 4.5 & 5.3).
   Future<void> deleteExpense(String uid, String expenseId) async {
     final fs = _instance;
     if (fs == null) return;
 
     try {
-      final docRef = fs.collection('users').doc(uid).collection('expenses').doc(expenseId);
+      final docRef = fs.collection('locketnote_users').doc(uid).collection('expenses').doc(expenseId);
       await docRef.delete().timeout(
         const Duration(seconds: 15),
         onTimeout: () => throw Exception('Hết thời gian xóa Firestore (15s)'),
@@ -82,7 +82,7 @@ class FirestoreService {
     if (fs == null) return [];
 
     Query query = fs
-        .collection('users')
+        .collection('locketnote_users')
         .doc(uid)
         .collection('expenses')
         .where('deleted', isEqualTo: false)

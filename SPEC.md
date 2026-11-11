@@ -120,7 +120,7 @@ PART 4. LOGIC DETAILS
 4.5 Sync algorithm (process records ordered by updatedAt ascending, max 5 at a time sequentially, not in parallel, to save RAM and bandwidth):
   For a record with deleted = false:
    1. If imageUrl is null and the local image exists: upload to imgBB; on success save imageUrl, imageDeleteUrl, thumbUrl to the local DB IMMEDIATELY (so a crash after upload does not cause a re-upload).
-   2. Write the document to Firestore at users/{uid}/expenses/{id} with set(merge) using fields from 4.1 except local-only fields; use serverTimestamp for "syncedAt".
+   2. Write the document to Firestore at locketnote_users/{uid}/expenses/{id} with set(merge) using fields from 4.1 except local-only fields; use serverTimestamp for "syncedAt".
    3. Mark synced.
   For a record with deleted = true: delete the Firestore document (ignore "not found"), then delete the local record and files. (The imgBB image is left in place; store nothing else.)
   Idempotency: re-running any step must never create duplicates (the UUID is the doc id; do not upload to imgBB if imageUrl exists).
@@ -149,7 +149,7 @@ PART 5. BACKEND AND TECH STACK
   test/ (unit tests)
 5.2 Packages (use only these; justify any extra in REPORT.md): firebase_core, firebase_auth, google_sign_in, cloud_firestore, camera, geolocator, geocoding, permission_handler, sqflite, path_provider, path, shared_preferences, connectivity_plus, workmanager, http (or dio, choose one), flutter_image_compress, uuid, intl, go_router, share_plus, csv. State management: Riverpod (flutter_riverpod) only. No other state management, no heavy chart/animation/UI-kit packages.
 5.3 Firestore:
-  - Collection path: users/{uid}/expenses/{expenseId}
+  - Collection path: locketnote_users/{uid}/expenses/{expenseId}
   - Set Firestore's own cache size (cacheSizeBytes) to a small value (for example 10 MB) because SQLite is the main offline store.
   - Create the file firestore.rules in the project root: users can read/write only documents under their own uid, and validate that title is a string up to 100 chars and amountVnd is an integer greater than 0.
   - Create firestore.indexes.json only if a composite index is really needed.

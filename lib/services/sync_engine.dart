@@ -189,7 +189,7 @@ class SyncEngine {
               }
             }
 
-            // Step 2: Write to Firestore at users/{uid}/expenses/{id}
+            // Step 2: Write to Firestore at locketnote_users/{uid}/expenses/{id}
             _statusController.add(SyncStatusInfo(
               state: SyncEngineState.syncing,
               lastMessage: 'Đang lưu "${exp.title}" lên Firestore...',

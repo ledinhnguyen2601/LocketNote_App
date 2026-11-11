@@ -516,3 +516,25 @@
    - The imgBB API key is stored locally in `lib/config/secrets.dart` for direct client upload per Part 5.4. While git-ignored, client-bundled keys can theoretically be extracted from a decompiled production APK. In enterprise production, uploads should be proxied through a lightweight Cloud Function or backend server.
 3. **Background Sync Platform Availability**:
    - `workmanager` is designed for Android and iOS. When running on Windows Desktop or Chrome for UI development, WorkManager gracefully logs an informational message and background sync falls back to app lifecycle triggers (app start, resume, online event, pull-to-refresh).
+
+---
+
+## SHA fingerprints
+- **google-services.json**: Confirmed present at `D:\LocketNote_App\android\app\google-services.json`.
+- **Debug Keystore Path**: `C:\Users\tomvn\.android\debug.keystore`
+- **Debug SHA-1**: `CA:CB:4C:CE:20:76:CD:02:64:D5:95:C6:1C:AA:C5:F8:E4:9B:51:6E`
+- **Debug SHA-256**: `A9:4F:5D:FE:EF:B2:89:B9:63:FE:D7:25:33:33:57:8E:7A:5E:A3:47:CA:83:88:4E:11:1E:2D:A2:44:20:04:1A`
+- **Release Signing Info**: Currently configured to use the debug keystore (`signingConfig = signingConfigs.getByName("debug")`), not a real release key.
+
+---
+
+## Firestore path change
+- **Path Updated**: Changed root collection path from `users/{uid}/expenses/{id}` to `locketnote_users/{uid}/expenses/{id}`.
+- **Files Changed**:
+  - `lib/services/firestore_service.dart`: Updated Firestore collection reference to `locketnote_users`.
+  - `lib/services/sync_engine.dart`: Updated sync log/step reference to `locketnote_users`.
+  - `firestore.rules`: Updated collection rule to `match /locketnote_users/{uid}/expenses/{expenseId}` preserving all schema validation (title, amountVnd > 0) and owner access controls.
+  - `SPEC.md`: Updated collection path references.
+- **Verification**: `flutter analyze` completed with 0 errors/warnings; `flutter test` executed and passed all 28 tests.
+
+
