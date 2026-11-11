@@ -40,8 +40,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final authService = ref.watch(authServiceProvider);
-    final isFirebaseConfigured = authService.isFirebaseAvailable;
 
     return Scaffold(
       body: GradientBackground(
@@ -98,42 +96,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 36),
-
-                    // Firebase status notice (if config pending)
-                    if (!isFirebaseConfigured) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        margin: const EdgeInsets.only(bottom: 20),
-                        decoration: BoxDecoration(
-                          color: (isDark ? AppColors.darkWarning : AppColors.lightWarning)
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: (isDark ? AppColors.darkWarning : AppColors.lightWarning)
-                                .withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              size: 16,
-                              color: isDark ? AppColors.darkWarning : AppColors.lightWarning,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Chế độ thử nghiệm (Chờ cấu hình Firebase)',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: isDark ? AppColors.darkWarning : AppColors.lightWarning,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
 
                     // "Tiếp tục với Google" Button
                     PrimaryButton(

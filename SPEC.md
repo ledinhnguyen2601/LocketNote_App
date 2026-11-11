@@ -27,6 +27,8 @@ PART 0. WORKING RULES
     - Never run "flutter create" or "flutter pub get" until PUB_CACHE and GRADLE_USER_HOME are set to D:.
     - If C:\src\flutter or any Flutter/SDK files exist on C:, do NOT delete them yourself; just list their exact paths in REPORT.md under "Manual steps for the user".
     - Some small writes to C: by Windows itself can be unavoidable. If so, list them in REPORT.md. Do not hide them.
+0.11 VERSIONING RULE: the version in pubspec.yaml is MAJOR.MINOR.PATCH+BUILD. EVERY time you build an APK, the BUILD number must increase by 1 (Android needs this to allow installing over an older build). Bug fixes increase PATCH, new features increase MINOR. This round sets the version to 1.1.0+2.
+0.12 HONESTY RULE: no fake success anywhere (no fake login, no fake toast, no placeholder "synced"). If something fails, show the real error text.
 
 ##########################################################
 PART 1. PRODUCT OVERVIEW

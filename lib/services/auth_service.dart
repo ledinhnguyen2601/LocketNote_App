@@ -26,20 +26,10 @@ class AppUser {
       photoUrl: user.photoURL,
     );
   }
-
-  static const AppUser mockUser = AppUser(
-    uid: 'mock_user_123',
-    email: 'user@example.com',
-    displayName: 'Người Dùng Thử',
-    photoUrl: null,
-  );
 }
 
 class AuthService {
   final FirebaseAuth? _auth;
-
-  bool _isFirebaseInitialized = false;
-  AppUser? _currentMockUser;
   final StreamController<AppUser?> _authStateController = StreamController<AppUser?>.broadcast();
 
   // ignore: prefer_initializing_formals
@@ -47,76 +37,72 @@ class AuthService {
     _init();
   }
 
-  Future<void> _init() async {
-    try {
-      if (Firebase.apps.isNotEmpty) {
-        _isFirebaseInitialized = true;
-      }
-    } catch (e) {
-      debugPrint('Firebase not initialized: $e');
-      _isFirebaseInitialized = false;
-    }
-
-    if (_isFirebaseInitialized && _auth != null) {
-      _auth.authStateChanges().listen((user) {
+  void _init() {
+    final auth = _auth;
+    if (auth != null) {
+      auth.authStateChanges().listen((user) {
         if (user != null) {
           _authStateController.add(AppUser.fromFirebase(user));
         } else {
           _authStateController.add(null);
         }
       });
-    } else {
-      _authStateController.add(_currentMockUser);
     }
   }
 
-  bool get isFirebaseAvailable => _isFirebaseInitialized && _auth != null;
+  bool get isFirebaseAvailable => _auth != null && Firebase.apps.isNotEmpty;
 
   AppUser? get currentUser {
-    if (isFirebaseAvailable && _auth?.currentUser != null) {
-      return AppUser.fromFirebase(_auth!.currentUser!);
+    final user = _auth?.currentUser;
+    if (user != null) {
+      return AppUser.fromFirebase(user);
     }
-    return _currentMockUser;
+    return null;
   }
 
   Stream<AppUser?> get authStateChanges => _authStateController.stream;
 
   Future<AppUser?> signInWithGoogle() async {
-    if (isFirebaseAvailable && _auth != null) {
-      try {
-        final GoogleSignInAccount googleAccount = await GoogleSignIn.instance.authenticate();
-        final GoogleSignInAuthentication googleAuth = googleAccount.authentication;
-        final AuthCredential credential = GoogleAuthProvider.credential(
-          idToken: googleAuth.idToken,
-        );
-
-        final UserCredential userCredential = await _auth.signInWithCredential(credential);
-        if (userCredential.user != null) {
-          final user = AppUser.fromFirebase(userCredential.user!);
-          _authStateController.add(user);
-          return user;
-        }
-      } catch (e) {
-        debugPrint('Google Sign-in error: $e');
-        rethrow;
-      }
-    } else {
-      // Mock / Offline fallback when google-services.json is pending
-      _currentMockUser = AppUser.mockUser;
-      _authStateController.add(_currentMockUser);
-      return _currentMockUser;
+    final auth = _auth;
+    if (auth == null || Firebase.apps.isEmpty) {
+      throw Exception('Firebase chưa được khởi tạo. Vui lòng kiểm tra file cấu hình.');
     }
-    return null;
+
+    try {
+      final GoogleSignInAccount googleAccount = await GoogleSignIn.instance.authenticate();
+      final GoogleSignInAuthentication googleAuth = googleAccount.authentication;
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        idToken: googleAuth.idToken,
+      );
+
+      final UserCredential userCredential = await auth.signInWithCredential(credential);
+      if (userCredential.user != null) {
+        final user = AppUser.fromFirebase(userCredential.user!);
+        _authStateController.add(user);
+        return user;
+      }
+      return null;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted) {
+        // User dismissed the Google account chooser
+        return null;
+      }
+      debugPrint('Google Sign-In Exception: ${e.code} - ${e.description}');
+      rethrow;
+    } catch (e) {
+      debugPrint('Google Sign-in error: $e');
+      rethrow;
+    }
   }
 
   Future<void> signOut() async {
-    if (isFirebaseAvailable && _auth != null) {
-      try {
-        await GoogleSignIn.instance.signOut();
-      } catch (_) {}
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+    if (_auth != null) {
       await _auth.signOut();
     }
-    _currentMockUser = null;
     _authStateController.add(null);
   }
 }

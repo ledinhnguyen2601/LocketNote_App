@@ -548,5 +548,29 @@
   - Windows 11 Smart App Control (SAC): Unsigned 32-bit `android-arm-release\gen_snapshot.exe` is blocked by Windows SAC policy; target platform `android-arm64` (modern 64-bit devices) compiled cleanly without security blocks.
   - Informational warning: `firebase_auth`, `firebase_core`, `flutter_image_compress_common`, and `workmanager_android` use legacy Kotlin Gradle Plugin (KGP) which Flutter flags for future AGP built-in Kotlin migration.
 
+---
+
+# Round 2
+
+## T1: Real Firebase Connection
+- **Root Cause**:
+  1. The `com.google.gms.google-services` plugin was absent from both `android/settings.gradle.kts` and `android/app/build.gradle.kts`, preventing Android from parsing `google-services.json` resources.
+  2. `lib/main.dart` did not call or await `Firebase.initializeApp()`.
+  3. `android/app/google-services.json` currently has 0 `oauth_client` entries and lacks a web client (`client_type 3`). It must be re-downloaded from Firebase Console after enabling Google Sign-In and registering SHA-1 fingerprints.
+  4. `AuthService` contained trial/mock fallback code that simulated logins when unconfigured.
+- **Files Changed**:
+  - `android/settings.gradle.kts`: Added `com.google.gms.google-services` plugin.
+  - `android/app/build.gradle.kts`: Applied `com.google.gms.google-services` plugin.
+  - `lib/main.dart`: Awaits `Firebase.initializeApp()` and `GoogleSignIn.instance.initialize()`.
+  - `lib/app.dart`: Passes `firebaseInitError` and gates app with blocking error screen if initialization fails.
+  - `lib/screens/firebase_error_screen.dart`: Blocking error UI displaying actual error text per Honesty Rule.
+  - `lib/screens/login_screen.dart`: Deleted trial/mock warning banner; triggers real Google Sign-in.
+  - `lib/services/auth_service.dart`: Deleted mock user and mock sign-in; uses real Firebase Auth & Google Sign-In with cancel handling.
+  - `test/unit/auth_service_test.dart`: Updated tests for uninitialized exception and user credential mapping.
+- **How to Test**:
+  - Launch app: if Firebase credentials/init fails, blocking error screen displays real error message.
+  - If initialized, Google Sign-in launches account chooser without trial banner.
+
+
 
 
