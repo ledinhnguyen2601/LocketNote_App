@@ -672,6 +672,17 @@
   - Open "Cá nhân & Cài đặt" tab, scroll down to check the dynamic version string.
   - Tap "Chẩn đoán kết nối" to expand the diagnostics panel; verify Firebase connection, signed-in email, active network type, sync counts, last error, and imgBB key status ("Đã cấu hình", never exposing the raw key string).
 
+## T8: Release Automation Script and Changelog
+- **Root Cause**:
+  1. Manual APK release builds are prone to version discrepancies, forgetting build number increments, forgetting to isolate Gradle/Pub caches to drive D:, or failing to tag Git releases with consistent SHA-256 signatures.
+  2. The project lacked an automated script and structured `CHANGELOG.md` tracking release artifacts.
+- **Files Changed**:
+  - `tools/release.ps1`: Authored comprehensive PowerShell build script adhering to DISK RULE 0.10, Versioning Rule 0.11, and Honesty Rule 0.12. Supports `-Bump build|patch|minor|major` and `-DryRun`. Automates verification (`flutter clean`, `flutter pub get`, `flutter analyze`, `flutter test`), APK compilation (`flutter build apk --release --target-platform android-arm64`), artifact copies (`release/LocketNote-v<version>.apk` and `release/LocketNote-latest.apk`), SHA-256 computation, automatic `CHANGELOG.md` appending, and Git tagging `v<version>`.
+  - `CHANGELOG.md`: Created structured changelog initiated with v1.0.0+1 foundation.
+- **How to Test**:
+  - Run `powershell -File tools\release.ps1 -Bump minor -DryRun`: verify version calculation (1.0.0+1 -> 1.1.0+2), toolchain validation on drive D:, and dry-run execution steps.
+
+
 
 
 
