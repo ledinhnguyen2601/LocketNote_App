@@ -5,3 +5,8 @@ All notable changes to the Locket Note project are documented in this file.
 ## [1.0.0+1] - 2026-11-11
 - Initial release with offline-first SQLite database, watermarking engine, theme system, and sync capabilities.
 
+
+## [1.1.0+2] - 2026-11-11
+- Real Firebase, per-user data, dual sync toggles, permission fix, release signing
+- APK Size: 22.41 MB (23496204 bytes)
+- APK SHA-256: A19CB9610DE91DE98392D825F245050E51D29F53F84626F362D3B998C57BB662
