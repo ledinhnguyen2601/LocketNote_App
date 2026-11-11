@@ -537,4 +537,16 @@
   - `SPEC.md`: Updated collection path references.
 - **Verification**: `flutter analyze` completed with 0 errors/warnings; `flutter test` executed and passed all 28 tests.
 
+---
+
+## APK build
+- **APK Path**: `D:\LocketNote_App\release\LocketNote.apk` (copied from `build\app\outputs\flutter-apk\app-release.apk`)
+- **File Size**: 23,230,876 bytes (22.2 MB)
+- **Target Architecture**: `arm64-v8a` (Android 64-bit)
+- **Warnings & Notes**:
+  - `compileSdk = 37`: Required by `permission_handler_android:14.1.1` and configured in `android/app/build.gradle.kts`.
+  - Windows 11 Smart App Control (SAC): Unsigned 32-bit `android-arm-release\gen_snapshot.exe` is blocked by Windows SAC policy; target platform `android-arm64` (modern 64-bit devices) compiled cleanly without security blocks.
+  - Informational warning: `firebase_auth`, `firebase_core`, `flutter_image_compress_common`, and `workmanager_android` use legacy Kotlin Gradle Plugin (KGP) which Flutter flags for future AGP built-in Kotlin migration.
+
+
 
