@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../services/camera_service.dart';
 import '../services/location_service.dart';
+import '../services/permission_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
@@ -20,6 +22,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   final CameraService _cameraService = CameraService();
   LocationData _locationData = const LocationData();
   bool _isLoading = true;
+  bool _cameraPermissionDenied = false;
   bool _isTakingPicture = false;
   String _currentTimeString = '';
   Timer? _clockTimer;
@@ -42,28 +45,72 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 
   Future<void> _initializeCameraAndLocation() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _cameraPermissionDenied = false;
+    });
 
-    // 1. Fetch location in background without blocking
+    // 1. Check existing permission status
+    final permissions = await PermissionService.instance.checkPermissions();
+    if (!permissions.cameraGranted) {
+      if (permissions.cameraStatus.isPermanentlyDenied) {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _cameraPermissionDenied = true;
+          });
+        }
+        return;
+      }
+
+      // T5 a, c: Request sequentially in ONE place; CAMERA first, then LOCATION (10s timeout)
+      final result = await PermissionService.instance.requestPermissionsSequentially(
+        onCameraResult: (cameraGranted) {
+          if (cameraGranted && mounted) {
+            _initCameraPreview();
+          }
+        },
+      );
+
+      if (!result.cameraGranted) {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _cameraPermissionDenied = true;
+          });
+        }
+        return;
+      }
+    }
+
+    // Camera granted: initialize preview immediately without waiting for location (T5 c)
+    await _initCameraPreview();
+
+    // 2. Fetch location in background with 10s timeout without blocking preview
     LocationService.getCurrentLocation().then((loc) {
       if (mounted) {
         setState(() => _locationData = loc);
       }
     });
+  }
 
-    // 2. Initialize camera
+  Future<void> _initCameraPreview() async {
+    if (_cameraService.isInitialized) return;
     final success = await _cameraService.initialize();
     if (mounted) {
-      setState(() => _isLoading = !success);
+      setState(() {
+        _isLoading = false;
+        _cameraPermissionDenied = !success && !_cameraService.isInitialized;
+      });
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_cameraService.isInitialized) return;
     if (state == AppLifecycleState.inactive) {
       _cameraService.dispose();
     } else if (state == AppLifecycleState.resumed) {
+      // T5 e: Returning from system settings re-checks permissions without infinite spinner
       _initializeCameraAndLocation();
     }
   }
@@ -105,6 +152,45 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
+    if (_cameraPermissionDenied) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.no_photography_outlined, color: Colors.white, size: 64),
+                const SizedBox(height: 16),
+                Text(
+                  'Cần quyền Máy ảnh',
+                  style: AppTextStyles.title.copyWith(color: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Locket Note cần quyền truy cập máy ảnh để chụp hình món đồ bạn vừa mua. Vui lòng mở Cài đặt để cấp quyền.',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.body.copyWith(color: Colors.white70),
+                ),
+                const SizedBox(height: 24),
+                PrimaryButton(
+                  label: 'Mở Cài đặt',
+                  icon: const Icon(Icons.settings_outlined, color: Colors.white, size: 18),
+                  onPressed: () => openAppSettings(),
+                ),
+                const SizedBox(height: 12),
+                SecondaryButton(
+                  label: 'Quay lại',
+                  onPressed: () => context.pop(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     if (_isLoading || !_cameraService.isInitialized) {
       return Scaffold(
         backgroundColor: Colors.black,

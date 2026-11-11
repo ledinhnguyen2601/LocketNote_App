@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../services/permission_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../widgets/buttons.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/gradient_background.dart';
 
@@ -14,55 +16,83 @@ class PermissionsScreen extends StatefulWidget {
   State<PermissionsScreen> createState() => _PermissionsScreenState();
 }
 
-class _PermissionsScreenState extends State<PermissionsScreen> {
+class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindingObserver {
   bool _isPermanentlyDenied = false;
   bool _isChecking = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkPermissionStatus();
   }
 
-  Future<void> _checkPermissionStatus() async {
-    final cameraStatus = await Permission.camera.status;
-    final locationStatus = await Permission.location.status;
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
-    if (cameraStatus.isPermanentlyDenied || locationStatus.isPermanentlyDenied) {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // T5 e: Returning from system settings must re-check permission status and update UI without infinite spinner
+      _checkPermissionStatus();
+    }
+  }
+
+  Future<void> _checkPermissionStatus() async {
+    final result = await PermissionService.instance.checkPermissions();
+    if (!mounted) return;
+
+    setState(() {
+      _isChecking = false;
+      _isPermanentlyDenied = result.hasPermanentlyDenied;
+    });
+
+    if (result.cameraGranted && result.locationGranted) {
       if (mounted) {
-        setState(() => _isPermanentlyDenied = true);
+        context.go('/');
       }
     }
   }
 
   Future<void> _requestPermissions() async {
+    if (_isChecking) return;
     setState(() => _isChecking = true);
+
     try {
-      final statuses = await [
-        Permission.camera,
-        Permission.location,
-      ].request();
+      final result = await PermissionService.instance.requestPermissionsSequentially();
+      if (!mounted) return;
 
-      final cameraDeniedForever = statuses[Permission.camera]?.isPermanentlyDenied ?? false;
-      final locationDeniedForever = statuses[Permission.location]?.isPermanentlyDenied ?? false;
+      if (result.hasPermanentlyDenied) {
+        setState(() {
+          _isPermanentlyDenied = true;
+          _isChecking = false;
+        });
 
-      if (cameraDeniedForever || locationDeniedForever) {
-        if (mounted) {
-          setState(() {
-            _isPermanentlyDenied = true;
-            _isChecking = false;
-          });
+        // T5 d: Show dialog pointing to system settings
+        final confirmed = await ConfirmDialog.show(
+          context,
+          title: 'Cần cấp quyền trong Cài đặt',
+          message:
+              'Quyền Máy ảnh hoặc Vị trí đã bị từ chối vĩnh viễn. Vui lòng mở Cài đặt ứng dụng để cho phép truy cập.',
+          confirmText: 'Mở cài đặt',
+          cancelText: 'Để sau',
+        );
+        if (confirmed == true) {
+          await openAppSettings();
         }
         return;
       }
 
-      if (mounted) {
-        context.go('/');
+      if (result.cameraGranted) {
+        if (mounted) {
+          context.go('/');
+        }
       }
-    } catch (_) {
-      if (mounted) {
-        context.go('/');
-      }
+    } catch (e) {
+      debugPrint('Permission request error: $e');
     } finally {
       if (mounted) {
         setState(() => _isChecking = false);

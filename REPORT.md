@@ -615,6 +615,24 @@
 - **How to Test**:
   - Open Settings or SyncSheet. Toggle "Đồng bộ qua Wi-Fi" and "Đồng bộ qua 4G / 5G". Connect to mobile data with 4G/5G sync turned off: tap "Đồng bộ ngay" and confirm the warning dialog appears.
 
+## T5: Fix Permission Flow
+- **Root Cause**:
+  1. Camera and Location permissions were requested simultaneously via `[Permission.camera, Permission.location].request()`, causing collision, crashes, or silent denials on diverse Android OEM firmware.
+  2. `LocationService.getCurrentLocation()` was initiating an uncoordinated permission prompt, colliding with `CameraService` during initial setup.
+  3. Slow GPS fix or timeout could block the camera preview screen from opening promptly.
+  4. Returning from Android system settings (`AppLifecycleState.resumed`) did not properly re-check permission status when uninitialized, leaving the UI stuck on an infinite loading spinner.
+- **Files Changed**:
+  - `lib/services/permission_service.dart`: Created unified permission orchestrator with concurrency guard (`_isRequesting`), enforcing strict sequential request order: CAMERA awaited first, then LOCATION awaited with a 10s timeout (`T5 a, b`). Notifies immediately via callback upon camera grant.
+  - `lib/services/location_service.dart`: Removed redundant/uncoordinated permission request popups; enforced 10s GPS timeout (`T5 a`).
+  - `lib/screens/permissions_screen.dart`: Integrated `WidgetsBindingObserver` to re-check statuses on app resume without infinite loading (`T5 e`); wired sequential request; displayed `ConfirmDialog` linking to `openAppSettings()` when permanently denied (`T5 d`).
+  - `lib/screens/camera_screen.dart`: Showed camera preview immediately once camera permission is granted without waiting for location (`T5 c`); integrated `WidgetsBindingObserver` to re-check on app resume; added fallback UI with "Mở Cài đặt" button (`openAppSettings()`) when camera permission is denied (`T5 d, e`).
+  - `test/unit/permission_service_test.dart`: Added unit tests verifying `PermissionFlowResult` calculations and singleton state.
+- **How to Test**:
+  - Revoke camera and location permissions in Android app settings.
+  - Open the app: request permissions sequentially. Observe camera preview displays immediately while location resolves in the background.
+  - Permanently deny permission and confirm the dialog opens system settings, and returning from settings re-evaluates permissions without getting stuck.
+
+
 
 
 

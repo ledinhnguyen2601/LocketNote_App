@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import '../config/constants.dart';
 
 class LocationData {
   final double? lat;
@@ -30,7 +29,7 @@ class LocationService {
   static final Geocoding _geocoding = Geocoding();
 
   /// Fetches current location. First tries last known position for instant response,
-  /// then requests a fresh position with an 8-second timeout without blocking shutter (Part 3.2).
+  /// then requests a fresh position with a 10-second timeout without blocking shutter (Part 3.2 & T5).
   static Future<LocationData> getCurrentLocation() async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -38,13 +37,10 @@ class LocationService {
         return const LocationData();
       }
 
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          return const LocationData();
-        }
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return const LocationData();
       }
 
       Position? position;
@@ -53,14 +49,14 @@ class LocationService {
         position = await Geolocator.getLastKnownPosition();
       } catch (_) {}
 
-      // 2. Request fresh position with 8s timeout
+      // 2. Request fresh position with 10s timeout (T5 a)
       try {
         position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: AppConstants.locationTimeout,
+            timeLimit: Duration(seconds: 10),
           ),
-        );
+        ).timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('Location fresh fix timeout or error: $e');
       }
