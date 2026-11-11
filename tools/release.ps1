@@ -102,7 +102,11 @@ try {
 
     Write-Host "==> Running flutter pub get..." -ForegroundColor Cyan
     flutter pub get
-    if ($LASTEXITCODE -ne 0) { throw "flutter pub get failed" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Retrying flutter pub get for package verification..." -ForegroundColor Yellow
+        flutter pub get
+        if ($LASTEXITCODE -ne 0) { throw "flutter pub get failed" }
+    }
 
     Write-Host "==> Running flutter analyze..." -ForegroundColor Cyan
     flutter analyze

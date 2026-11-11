@@ -36,6 +36,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _failedCount = 0;
   String _networkType = 'Đang kiểm tra...';
   String _lastSyncError = 'Không có lỗi';
+  String _lastAuthError = 'Không có lỗi';
   bool _firebaseConnected = false;
 
   @override
@@ -74,6 +75,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
       final syncEngine = ref.read(syncEngineProvider);
       final lastErr = syncEngine.currentStatus.lastError ?? 'Không có lỗi';
+      final authService = ref.read(authServiceProvider);
+      final lastAuthErr = authService.lastAuthError ?? 'Không có lỗi';
       final fbConnected = Firebase.apps.isNotEmpty;
 
       if (mounted) {
@@ -82,6 +85,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _failedCount = fCount;
           _networkType = netStr;
           _lastSyncError = lastErr;
+          _lastAuthError = lastAuthErr;
           _firebaseConnected = fbConnected;
         });
       }
@@ -636,6 +640,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       valueColor: _lastSyncError != 'Không có lỗi'
                           ? (isDark ? AppColors.darkDanger : AppColors.lightDanger)
                           : null,
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Lỗi đăng nhập gần nhất:',
+                      value: _lastAuthError,
+                      valueColor: _lastAuthError != 'Không có lỗi'
+                          ? (isDark ? AppColors.darkDanger : AppColors.lightDanger)
+                          : null,
+                      isDark: isDark,
+                    ),
+                    _buildDiagnosticRow(
+                      label: 'Google Client ID:',
+                      value: AppSecrets.hasGoogleServerClientId ? 'Đã cấu hình' : 'Chưa cấu hình',
+                      valueColor: AppSecrets.hasGoogleServerClientId
+                          ? (isDark ? AppColors.darkSuccess : AppColors.lightSuccess)
+                          : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
                       isDark: isDark,
                     ),
                     _buildDiagnosticRow(

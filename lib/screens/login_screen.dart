@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/secrets.dart';
 import '../data/expense_repository.dart';
 import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
@@ -18,9 +19,22 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
+  String? _errorMessage;
 
   Future<void> _handleGoogleSignIn() async {
-    setState(() => _isLoading = true);
+    // Task 3: If googleServerClientId is empty, show clear message instead of crashing
+    if (!AppSecrets.hasGoogleServerClientId) {
+      const msg = 'Chưa cấu hình Google Server Client ID trong secrets.dart';
+      setState(() => _errorMessage = msg);
+      AppToast.showError(context, msg);
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
     try {
       final authService = ref.read(authServiceProvider);
       final user = await authService.signInWithGoogle();
@@ -32,7 +46,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showError(context, 'Đăng nhập thất bại: $e');
+        // Task 5: Short, readable Vietnamese error message on screen
+        final readableError = AuthService.formatLoginError(e);
+        setState(() => _errorMessage = readableError);
+        AppToast.showError(context, readableError);
       }
     } finally {
       if (mounted) {
@@ -99,7 +116,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
                       ),
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 28),
+
+                    // Unconfigured warning banner (Task 3)
+                    if (!AppSecrets.hasGoogleServerClientId) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Chưa cấu hình Google Server Client ID trong secrets.dart.',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: isDark ? Colors.amber[200] : Colors.amber[900],
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // On-screen readable login error (Task 5)
+                    if (_errorMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // "Tiếp tục với Google" Button
                     PrimaryButton(
