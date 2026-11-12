@@ -1,4 +1,4 @@
-# Locket Note - Progress Report
+﻿# Locket Note - Progress Report
 
 ## Checklist
 - [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
@@ -14,6 +14,22 @@
 - [x] S10: Settings screen (theme, budget, photo quality, sync controls, sign out)
 - [x] S11: Hardening, low-RAM audit, tests, flutter analyze, firestore.rules, README.md
 - [x] S12: Final audit, completion checklist, user manual steps & limitations
+
+### Round 2 & Round A Checklist
+- [x] T1: Real Firebase connection & Google Sign-In wiring
+- [x] T2: Mandatory login & per-user local SQLite data isolation (ownerUid)
+- [x] T3: Sequential sync engine & error message persistence
+- [x] T4: Independent Wi-Fi & 4G/5G sync toggles
+- [x] T5: Robust permission flow (sequential camera & location with 10s timeout)
+- [x] T6: UI responsive layout & burned-in Canvas watermark
+- [x] T7: Dynamic package version & connection diagnostics in Settings
+- [x] T8: Automated release script tools/release.ps1 & CHANGELOG.md
+- [x] T9: Production release signing keystore (locketnote-release.jks)
+- [x] T10: Release build v1.1.0+2
+- [x] Fix Google Sign-In: Configured googleServerClientId & localized error handling (v1.1.1+3)
+- [x] Task A5b: Fixed grey screen on dialogs, added flutter_localizations, replaced date/time picker with Cupertino wheels
+- [x] Task A5c: In-app navigation back/close buttons (>=48x48), discard confirmation dialogs, PopScope exit behavior
+- [x] Task A6: Production release build v1.1.2+4 (42/42 tests pass, flutter analyze clean, signed APK generated)
 
 ---
 
@@ -64,7 +80,7 @@
   5. Implemented `GradientBackground` widget using lightweight layered `RadialGradient` spheres wrapped in `RepaintBoundary`.
   6. Implemented all 16 reusable widgets specified in Part 2.8:
      - `GlassCard`, `PrimaryButton`, `SecondaryButton`, `GhostButton`
-     - `GlassTextField`, `MoneyField` (auto-formatting VND with thousand dots & suffix "₫")
+     - `GlassTextField`, `MoneyField` (auto-formatting VND with thousand dots & suffix "â‚«")
      - `CategoryChip`, `ExpenseTile`, `SyncBadge` (synced, pending, syncing, failed)
      - `OfflineBanner`, `FloatingGlassTabBar` (5 tabs with 64px raised center camera shutter)
      - `SectionHeader`, `MonthPicker`, `EmptyState`, `ConfirmDialog`, `AppToast`
@@ -110,11 +126,11 @@
 - **Date/Time**: 2026-11-11 03:18 (UTC+7)
 - **What was done**:
   1. Implemented `Expense` model in `lib/models/expense.dart` matching all fields from Part 4.1: UUID v4 id, title, amountVnd (integer), category, note, takenAt (UTC ms), lat/lng, address, localImagePath, localThumbPath, imageUrl, imageDeleteUrl, thumbUrl, syncStatus, retryCount, lastError, deleted, createdAt, updatedAt. Included `toMap()`/`fromMap()` for SQLite and `toFirestoreMap()` (strictly excluding local paths).
-  2. Implemented `AppSettings` model and `PhotoQuality` enum in `lib/models/app_settings.dart` with quality levels (Tiết kiệm: 960px/q60, Cân bằng: 1280px/q70, Cao: 1600px/q80).
+  2. Implemented `AppSettings` model and `PhotoQuality` enum in `lib/models/app_settings.dart` with quality levels (Tiáº¿t kiá»‡m: 960px/q60, CÃ¢n báº±ng: 1280px/q70, Cao: 1600px/q80).
   3. Created `LocalDb` in `lib/data/local_db.dart` (SQLite table `expenses`, DB version 1, indices on `takenAt`, `syncStatus`, `category`, and migration hooks).
   4. Implemented `ExpenseRepository` in `lib/data/expense_repository.dart` covering CRUD, soft delete, hard delete, paginated month queries (50 per page), today queries, sync queue queries, `resetStuckSyncing()` (resetting 'syncing' to 'pending' on startup per 4.4), and direct local SQL aggregation queries (month total, category breakdown, daily breakdown, top 3 expenses, percentage comparison with last month).
   5. Implemented `SettingsStore` in `lib/data/settings_store.dart` with Riverpod notifier persisting settings to SharedPreferences.
-  6. Implemented `AppDateFormat` in `lib/utils/date_format.dart` for Vietnamese date formatting, watermark formatting ("dd/MM/yyyy · HH:mm"), and local month boundaries in UTC ms.
+  6. Implemented `AppDateFormat` in `lib/utils/date_format.dart` for Vietnamese date formatting, watermark formatting ("dd/MM/yyyy Â· HH:mm"), and local month boundaries in UTC ms.
   7. Implemented `Validators` in `lib/utils/validators.dart` for title, amount (> 0 and <= 999.999.999), note, and takenAt.
   8. Created unit test suites in `test/unit/`:
      - `validators_test.dart`
@@ -143,7 +159,7 @@
 - **What was done**:
   1. Implemented `AuthService` in `lib/services/auth_service.dart` providing Google Sign-in with Firebase Auth using `google_sign_in: 7.2.0` and `firebase_auth`.
   2. Incorporated safe fallback handling: when Firebase configuration (`google-services.json`) is not yet provided by the user, the app automatically switches to an offline test user mode so all screens and features can be built, navigated, and tested without crashing.
-  3. Built `LoginScreen` in `lib/screens/login_screen.dart` strictly matching specs 2.12 a (liquid glass card, logo, title, subtitle, "Tiếp tục với Google" button, data privacy note, and a gentle status pill if in test mode).
+  3. Built `LoginScreen` in `lib/screens/login_screen.dart` strictly matching specs 2.12 a (liquid glass card, logo, title, subtitle, "Tiáº¿p tá»¥c vá»›i Google" button, data privacy note, and a gentle status pill if in test mode).
   4. Configured `GoRouter` in `lib/config/router.dart` with an Auth Gate redirecting unauthenticated users to `/login`, and configured smooth 300ms ease-out fade page transitions (2.13).
   5. Updated `lib/app.dart` to use `MaterialApp.router`.
   6. Added `auth_service_test.dart` and updated `widget_test.dart` to verify auth gate behavior (all 18 tests passed, `flutter analyze` 0 issues).
@@ -162,12 +178,12 @@
 ### Step S4: Permissions Screen, Location Service, Camera Service & Screen
 - **Date/Time**: 2026-11-11 03:26 (UTC+7)
 - **What was done**:
-  1. Built `LocationService` in `lib/services/location_service.dart`: fetches location with instant last-known position fallback, followed by a non-blocking fresh fix (8s timeout). Uses `geocoding: 5.0.1` for address resolution with graceful offline fallback to 4-decimal coordinates ("lat, lng") or "Không có vị trí".
+  1. Built `LocationService` in `lib/services/location_service.dart`: fetches location with instant last-known position fallback, followed by a non-blocking fresh fix (8s timeout). Uses `geocoding: 5.0.1` for address resolution with graceful offline fallback to 4-decimal coordinates ("lat, lng") or "KhÃ´ng cÃ³ vá»‹ trÃ­".
   2. Built `CameraService` in `lib/services/camera_service.dart`: initializes camera at `ResolutionPreset.medium` to conserve RAM (Part 3.2), controls flash modes (off/auto/always), camera switching, picture capture, and lifecycle management.
-  3. Created `PermissionsScreen` in `lib/screens/permissions_screen.dart` adhering to 2.12 b: explains camera and location requirements, handles permission requests via `permission_handler`, and displays "Mở cài đặt" button if permanently denied.
+  3. Created `PermissionsScreen` in `lib/screens/permissions_screen.dart` adhering to 2.12 b: explains camera and location requirements, handles permission requests via `permission_handler`, and displays "Má»Ÿ cÃ i Ä‘áº·t" button if permanently denied.
   4. Created full-screen `CameraScreen` in `lib/screens/camera_screen.dart` strictly matching 2.12 c:
      - Top bar with Close, Flash toggle, and Camera switcher.
-     - Live watermark preview at bottom-left: Line 1 "dd/MM/yyyy · HH:mm" (live second clock), Line 2 Pin icon + address / coordinates.
+     - Live watermark preview at bottom-left: Line 1 "dd/MM/yyyy Â· HH:mm" (live second clock), Line 2 Pin icon + address / coordinates.
      - Large 76px circular shutter button with loading state.
      - Gallery thumbnail placeholder.
      - No bottom navigation tab bar on this screen.
@@ -188,18 +204,18 @@
 - **Date/Time**: 2026-11-11 03:28 (UTC+7)
 - **What was done**:
   1. Built `PhotoPipeline` in `lib/services/photo_pipeline.dart` satisfying Part 3.3:
-     - Downscales captured photos so the longest edge matches the user's photo quality setting (Tiết kiệm: 960px, Cân bằng: 1280px, Cao: 1600px).
+     - Downscales captured photos so the longest edge matches the user's photo quality setting (Tiáº¿t kiá»‡m: 960px, CÃ¢n báº±ng: 1280px, Cao: 1600px).
      - Renders Vietnamese diacritic text watermark using `dart:ui` Canvas and `TextPainter` (preventing font glyph issues from pure Dart image packages).
-     - Text styling: scaled to 3.2% of image width, white with dark drop shadow; Line 1 "dd/MM/yyyy · HH:mm", Line 2 address or coordinates ("lat, lng" with 4 decimals), or "Không có vị trí".
+     - Text styling: scaled to 3.2% of image width, white with dark drop shadow; Line 1 "dd/MM/yyyy Â· HH:mm", Line 2 address or coordinates ("lat, lng" with 4 decimals), or "KhÃ´ng cÃ³ vá»‹ trÃ­".
      - Compresses to JPEG with `flutter_image_compress` (quality 60/70/80 based on setting) and strips EXIF GPS data (`keepExif: false`).
      - Saves high-res photo to `photos/<uuid>.jpg` and generates 240px thumbnail in `thumbs/<uuid>.jpg`.
      - Automatically cleans up original temp raw photo from camera.
   2. Implemented `AddExpenseScreen` in `lib/screens/add_expense_screen.dart` strictly matching 2.12 d:
-     - Top bar with back navigation and title "Thêm khoản chi".
-     - Watermarked photo preview card with live details and "Chụp lại" button.
-     - Inputs for item name ("Tên món đồ"), price in VND (`MoneyField` with dots & "₫"), category chips, editable date-time picker, editable location text, and multiline note.
-     - Sticky bottom button "Lưu khoản chi" and helper text "Sẽ tự đồng bộ khi có mạng".
-     - Validates title and amount; on save inserts into local SQLite database (Source of Truth) with `syncStatus = 'pending'`, shows toast "Đã lưu khoản chi", and returns to list screen.
+     - Top bar with back navigation and title "ThÃªm khoáº£n chi".
+     - Watermarked photo preview card with live details and "Chá»¥p láº¡i" button.
+     - Inputs for item name ("TÃªn mÃ³n Ä‘á»“"), price in VND (`MoneyField` with dots & "â‚«"), category chips, editable date-time picker, editable location text, and multiline note.
+     - Sticky bottom button "LÆ°u khoáº£n chi" and helper text "Sáº½ tá»± Ä‘á»“ng bá»™ khi cÃ³ máº¡ng".
+     - Validates title and amount; on save inserts into local SQLite database (Source of Truth) with `syncStatus = 'pending'`, shows toast "ÄÃ£ lÆ°u khoáº£n chi", and returns to list screen.
      - Fully responsive with software keyboard open.
   3. Added `/add-expense` route in `lib/config/router.dart`.
   4. Ran `flutter test` (all 18 tests passed) and verified `flutter analyze` (0 issues).
@@ -217,17 +233,17 @@
 - **What was done**:
   1. Built `TodayScreen` in `lib/screens/today_screen.dart` displaying today's spending summary card, total VND, and today's itemized expense tiles.
   2. Built `ExpenseListScreen` in `lib/screens/expense_list_screen.dart` matching Part 2.12 e:
-     - Header greeting according to hour ("Chào buổi sáng/chiều/tối, [Tên]!").
+     - Header greeting according to hour ("ChÃ o buá»•i sÃ¡ng/chiá»u/tá»‘i, [TÃªn]!").
      - Month navigation with `MonthPicker` (defaults to current month).
-     - Glass summary card "Chi tiêu tháng MM" with Display amount in VND, and a budget progress bar with warning yellow at 80% and danger red at 100%.
+     - Glass summary card "Chi tiÃªu thÃ¡ng MM" with Display amount in VND, and a budget progress bar with warning yellow at 80% and danger red at 100%.
      - Search bar for title, notes, and address.
-     - Horizontal category filter chips ("Tất cả", "Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác").
+     - Horizontal category filter chips ("Táº¥t cáº£", "Ä‚n uá»‘ng", "Äi láº¡i", "Mua sáº¯m", "HÃ³a Ä‘Æ¡n", "Sá»©c khá»e", "KhÃ¡c").
      - Grouping expenses by day with `SectionHeader` displaying date and daily total amount.
      - `ExpenseTile` for each item using plain semi-transparent fill (no heavy BackdropFilter in list rows per rule 2.5), thumbnail with `cacheWidth: 128` (rule 4.10), time, category, price, and `SyncBadge`.
      - Pull-to-refresh (`RefreshIndicator`) and lazy loading pagination (50 items/page).
-     - EmptyState when empty ("Chưa có khoản chi nào" + button "Chụp món đồ đầu tiên").
+     - EmptyState when empty ("ChÆ°a cÃ³ khoáº£n chi nÃ o" + button "Chá»¥p mÃ³n Ä‘á»“ Ä‘áº§u tiÃªn").
      - `OfflineBanner` shown when device is offline.
-  3. Built `MainHomeScreen` in `lib/screens/main_home_screen.dart` hosting an `IndexedStack` to preserve state across tabs (Hôm nay, Danh sách, Tổng kết, Cá nhân) and positioned `FloatingGlassTabBar` with 64px raised center camera shutter.
+  3. Built `MainHomeScreen` in `lib/screens/main_home_screen.dart` hosting an `IndexedStack` to preserve state across tabs (HÃ´m nay, Danh sÃ¡ch, Tá»•ng káº¿t, CÃ¡ nhÃ¢n) and positioned `FloatingGlassTabBar` with 64px raised center camera shutter.
   4. Created `ConnectivityService` with `isOnlineProvider` in `lib/services/connectivity_service.dart`.
   5. Updated `lib/config/router.dart` so `/` loads `MainHomeScreen`.
   6. Verified `flutter analyze` (0 issues) and `flutter test` (all 18 tests passed).
@@ -254,10 +270,10 @@
   2. Built `ExpenseDetailScreen` in `lib/screens/expense_detail_screen.dart` strictly matching Part 2.12 f:
      - Watermarked photo card (260px height, radius 24) with tap interaction opening full-screen `PhotoViewerScreen`.
      - Title, category chip, display amount formatted in VND with tabular figures.
-     - Full date/time formatting ("dd/MM/yyyy · HH:mm"), location with copy icon and toast feedback, optional notes.
+     - Full date/time formatting ("dd/MM/yyyy Â· HH:mm"), location with copy icon and toast feedback, optional notes.
      - Detailed `SyncBadge` section with state-dependent explanation (synced, pending, syncing, or error details).
-     - "Sửa" action: bottom sheet allowing editing title, amount (using `MoneyField`), category, location, and note (photo cannot be modified per spec), saving changes with `syncStatus = 'pending'` and reloading.
-     - "Xóa" action: displays `ConfirmDialog` warning "Khoản chi này sẽ bị xóa khỏi nhật ký và dữ liệu đám mây.", marks soft delete (`deleted = true`, `syncStatus = 'pending'`), and navigates back with toast confirmation.
+     - "Sá»­a" action: bottom sheet allowing editing title, amount (using `MoneyField`), category, location, and note (photo cannot be modified per spec), saving changes with `syncStatus = 'pending'` and reloading.
+     - "XÃ³a" action: displays `ConfirmDialog` warning "Khoáº£n chi nÃ y sáº½ bá»‹ xÃ³a khá»i nháº­t kÃ½ vÃ  dá»¯ liá»‡u Ä‘Ã¡m mÃ¢y.", marks soft delete (`deleted = true`, `syncStatus = 'pending'`), and navigates back with toast confirmation.
   3. Added `/expense/:id` route in `lib/config/router.dart`.
   4. Verified `flutter analyze` (0 issues) and `flutter test` (all 18 tests passed).
 - **Files created/changed**:
@@ -267,7 +283,7 @@
   - `REPORT.md`
 - **How to test**:
   - Run `flutter test`.
-  - Tap any expense tile to navigate to `/expense/<id>`, tap the image to zoom and pan or share, tap "Sửa" to edit details, or tap "Xóa" to verify the confirmation dialog and soft delete.
+  - Tap any expense tile to navigate to `/expense/<id>`, tap the image to zoom and pan or share, tap "Sá»­a" to edit details, or tap "XÃ³a" to verify the confirmation dialog and soft delete.
 - **Known issues**: None.
 
 ### Step S8: Sync Engine, imgBB, Firestore, Background Sync & Sync Sheet
@@ -276,14 +292,14 @@
   1. Built `ImgbbService` in `lib/services/imgbb_service.dart`:
      - Uploads images to `https://api.imgbb.com/1/upload` using multipart/form-data.
      - Parses `data.url`, `data.thumb.url`, `data.delete_url`.
-     - Validates presence of `AppSecrets.imgbbApiKey`, returning clear error: "Chưa cấu hình khóa imgBB" when missing.
+     - Validates presence of `AppSecrets.imgbbApiKey`, returning clear error: "ChÆ°a cáº¥u hÃ¬nh khÃ³a imgBB" when missing.
   2. Built `FirestoreService` in `lib/services/firestore_service.dart`:
      - Path: `users/{uid}/expenses/{id}` with `set(merge: true)` and `serverTimestamp` for `syncedAt`.
      - Configured Firestore local cache size limit to 10 MB (`10 * 1024 * 1024`) per Part 5.3.
      - Implemented document deletion for soft-deleted expenses and first-login paginated restore (100 docs per page, newest first).
   3. Built `SyncEngine` in `lib/services/sync_engine.dart`:
      - Enforces single-run mutex flag `_isSyncing`.
-     - Checks network connectivity and respects "Chỉ đồng bộ khi dùng Wi-Fi" (`wifiOnlySync`).
+     - Checks network connectivity and respects "Chá»‰ Ä‘á»“ng bá»™ khi dÃ¹ng Wi-Fi" (`wifiOnlySync`).
      - Resets stuck `syncing` items on startup to `pending`.
      - First-login cloud restore when local database is empty.
      - Sequential batch processing (max 5 records) to minimize RAM and network bandwidth:
@@ -294,7 +310,7 @@
   4. Built `BackgroundSync` in `lib/services/background_sync.dart`:
      - Configured WorkManager periodic background task running every 6 hours with network constraint.
   5. Built `SyncSheet` in `lib/screens/sync_sheet.dart`:
-     - Bottom sheet displaying sync status, last sync timestamp, Wi-Fi only toggle, "Đồng bộ ngay", "Thử lại tất cả", and itemized pending/failed lists.
+     - Bottom sheet displaying sync status, last sync timestamp, Wi-Fi only toggle, "Äá»“ng bá»™ ngay", "Thá»­ láº¡i táº¥t cáº£", and itemized pending/failed lists.
   6. Added comprehensive unit tests in `test/unit/sync_engine_test.dart` (state machine, backoff, idempotency, startup reset).
   7. Verified `flutter analyze` (0 issues) and `flutter test` (all 25 tests passed).
 - **Files created/changed**:
@@ -309,7 +325,7 @@
   - `REPORT.md`
 - **How to test**:
   - Run `flutter test` (all 25 tests pass).
-  - Open SyncSheet to inspect pending queue, toggle Wi-Fi only sync, or trigger "Đồng bộ ngay".
+  - Open SyncSheet to inspect pending queue, toggle Wi-Fi only sync, or trigger "Äá»“ng bá»™ ngay".
 - **Known issues**: None.
 
 ### Step S9: Monthly Summary Screen, Custom Charts & CSV Export
@@ -317,13 +333,13 @@
 - **What was done**:
   1. Built `SummaryScreen` in `lib/screens/summary_screen.dart` strictly matching Part 2.12 h & 4.8:
      - MonthPicker allowing viewing and switching between months.
-     - Overview summary card with total monthly expenditure in VND (tabular figures) and percentage comparison versus last month ("Tăng/Giảm X.X% so với tháng trước", or "không có dữ liệu tháng trước" when previous is 0).
+     - Overview summary card with total monthly expenditure in VND (tabular figures) and percentage comparison versus last month ("TÄƒng/Giáº£m X.X% so vá»›i thÃ¡ng trÆ°á»›c", or "khÃ´ng cÃ³ dá»¯ liá»‡u thÃ¡ng trÆ°á»›c" when previous is 0).
      - Lightweight `CustomPainter` donut chart displaying category breakdown with clear color mapping, percentages, and total VND per category.
      - Lightweight `CustomPainter` daily bar chart with peak spending day dynamically highlighted.
      - Top 3 biggest expenses displaying rank badges, thumbnail (`cacheWidth: 128`), title, category, and price in VND.
-     - Bottom "Xuất file CSV" button.
+     - Bottom "Xuáº¥t file CSV" button.
   2. Built `ExportService` in `lib/services/export_service.dart`:
-     - Standard columns: "Ngày giờ, Tên món, Số tiền, Danh mục, Địa điểm, Ghi chú, Link ảnh".
+     - Standard columns: "NgÃ y giá», TÃªn mÃ³n, Sá»‘ tiá»n, Danh má»¥c, Äá»‹a Ä‘iá»ƒm, Ghi chÃº, Link áº£nh".
      - Encoded with UTF-8 BOM prefix (`\uFEFF`) so Microsoft Excel natively displays Vietnamese diacritics without mojibake.
      - Saves to local app cache and prompts native system share sheet via `SharePlus`.
   3. Added comprehensive unit tests in `test/unit/csv_export_test.dart` verifying BOM prefix, Vietnamese column headers, and data formatting.
@@ -335,7 +351,7 @@
   - `REPORT.md`
 - **How to test**:
   - Run `flutter test` (all 28 tests pass).
-  - Open "Tổng kết" tab on `MainHomeScreen`, verify monthly overview card, category donut chart, daily bar chart with highlighted peak, top 3 ranking, and tap "Xuất file CSV" to share.
+  - Open "Tá»•ng káº¿t" tab on `MainHomeScreen`, verify monthly overview card, category donut chart, daily bar chart with highlighted peak, top 3 ranking, and tap "Xuáº¥t file CSV" to share.
 - **Known issues**: None.
 
 ### Step S10: Settings Screen & User Preferences
@@ -345,9 +361,9 @@
      - User Profile section: displays photo or initial avatar letter, displayName, and email.
      - Theme selector: live switches between Light, Dark, and System modes using `themeModeProvider` and persists preference in `SharedPreferences`.
      - Monthly budget editor: displays current budget formatted in VND; tapping opens an `AlertDialog` with `MoneyField` to update and persist the monthly budget.
-     - Photo quality selector: radio selector for Tiết kiệm (960px, q60), Cân bằng (1280px, q70), and Cao (1600px, q80).
-     - Sync control card: shows last sync timestamp, Wi-Fi only toggle switch, "Đồng bộ ngay" button triggering manual sync, and "Chi tiết" button opening `SyncSheet`.
-     - Sign-out button: prompts `ConfirmDialog` warning "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?", cleans up session via `AuthService.signOut()`, and routes to `/login`.
+     - Photo quality selector: radio selector for Tiáº¿t kiá»‡m (960px, q60), CÃ¢n báº±ng (1280px, q70), and Cao (1600px, q80).
+     - Sync control card: shows last sync timestamp, Wi-Fi only toggle switch, "Äá»“ng bá»™ ngay" button triggering manual sync, and "Chi tiáº¿t" button opening `SyncSheet`.
+     - Sign-out button: prompts `ConfirmDialog` warning "Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n Ä‘Äƒng xuáº¥t khá»i tÃ i khoáº£n?", cleans up session via `AuthService.signOut()`, and routes to `/login`.
      - Version footer indicating app build information.
   2. Verified `flutter analyze` (0 issues) and `flutter test` (all 28 tests passed).
 - **Files created/changed**:
@@ -355,7 +371,7 @@
   - `REPORT.md`
 - **How to test**:
   - Run `flutter test`.
-  - Open "Cá nhân" tab on `MainHomeScreen`, toggle theme modes to see immediate theme changes, edit monthly budget, select photo qualities, trigger manual sync, and test sign-out confirmation.
+  - Open "CÃ¡ nhÃ¢n" tab on `MainHomeScreen`, toggle theme modes to see immediate theme changes, edit monthly budget, select photo qualities, trigger manual sync, and test sign-out confirmation.
 - **Known issues**: None.
 
 ### Step S11: Hardening, Low-RAM Audit, Firestore Rules & Documentation
@@ -363,7 +379,7 @@
 - **What was done**:
   1. Audited error handling and crash resilience per Part 4.11:
      - Missing camera / permissions handled gracefully with fallbacks and informative UI.
-     - Offline GPS / lack of geocoding falls back to coordinate numbers ("lat, lng" with 4 decimals) or "Không có vị trí", never crashing.
+     - Offline GPS / lack of geocoding falls back to coordinate numbers ("lat, lng" with 4 decimals) or "KhÃ´ng cÃ³ vá»‹ trÃ­", never crashing.
      - Corrupted or missing local images render graceful placeholder icons via `errorBuilder`.
      - Zero internet operation guaranteed by SQLite as the primary source of truth.
   2. Audited low-RAM footprint and memory leaks:
@@ -413,17 +429,17 @@
 - [x] **Typography & Font (2.6)**: Bundled offline font "Be Vietnam Pro" in `assets/fonts/` (400, 500, 600, 700). Tabular figures used for all currency displays.
 - [x] **16 Reusable Widgets (2.8)**: `GlassCard`, `PrimaryButton`, `SecondaryButton`, `GhostButton`, `GlassTextField`, `MoneyField`, `CategoryChip`, `ExpenseTile`, `SyncBadge`, `OfflineBanner`, `FloatingGlassTabBar`, `SectionHeader`, `MonthPicker`, `EmptyState`, `ConfirmDialog`, `AppToast`.
 - [x] **Performance Rules (2.5, 4.10)**: `BackdropFilter` restricted strictly to top bar, summary card, floating tab bar, and modal bottom sheets. List rows (`ExpenseTile`) use plain semi-transparent fill only. All list thumbnails use `cacheWidth: 128` (2x 64px display).
-- [x] **Screen a - Đăng nhập (2.12 a)**: Logo, title, subtitle, "Tiếp tục với Google" button, privacy note, offline test mode fallback pill.
-- [x] **Screen b - Cấp quyền (2.12 b)**: Camera and location permission cards with rationale, "Cho phép", "Để sau", and "Mở cài đặt" for permanently denied state.
-- [x] **Screen c - Chụp ảnh (2.12 c)**: Full-screen camera preview, top controls (close, flash mode toggle, camera flip), live watermark preview (live clock + location/coordinates), 76px circular shutter button, gallery thumbnail. No bottom tab bar.
-- [x] **Screen d - Thêm khoản chi (2.12 d)**: Watermarked photo preview (radius 24, height 220) with "Chụp lại", item name input, `MoneyField` (dots & "₫"), category chips, date-time picker, editable location, optional notes, sticky bottom "Lưu khoản chi" button, and offline helper banner.
-- [x] **Screen e - Danh sách khoản chi (2.12 e)**: Header greeting by time of day, MonthPicker, search bar (title, address, notes), horizontal category filter chips, glass summary card "Chi tiêu tháng MM" with budget progress bar (80% warning, 100% danger), grouped by day (`SectionHeader` + daily sum), `ExpenseTile` with thumbnail, pull-to-refresh, lazy-loading pagination (50 items/page), `EmptyState`, and `OfflineBanner`.
-- [x] **Screen f - Chi tiết khoản chi (2.12 f)**: Watermarked photo preview (tap opens zoomable viewer), item title, amount in VND, category chip, full date/time, location with clipboard copy, notes, detailed `SyncBadge` description, "Sửa" bottom sheet (photo immutable), and "Xóa" soft-delete with `ConfirmDialog`.
-- [x] **Screen g - Xem ảnh toàn màn hình (2.12 g)**: Dimmed background, `InteractiveViewer` with pinch-to-zoom (0.8x to 4.0x) and pan, dismiss button, and native image sharing via `SharePlus`.
-- [x] **Screen h - Tổng kết tháng (2.12 h)**: MonthPicker, overview card (total, percentage vs previous month, handles prev=0), CustomPainter donut chart by category with color legend and percentages, CustomPainter daily bar chart with peak day highlighted, top 3 biggest expenses ranking, and "Xuất file CSV" button.
-- [x] **Screen i - Cá nhân & Cài đặt (2.12 i)**: User avatar, name, email, theme selector (Sáng/Tối/Hệ thống), monthly budget editor dialog, photo quality selector (Tiết kiệm/Cân bằng/Cao), sync status & controls, and sign-out with `ConfirmDialog`.
-- [x] **Trung tâm đồng bộ / SyncSheet (4.4, 4.5)**: Last sync timestamp, "Đồng bộ ngay", Wi-Fi only toggle switch, itemized pending/failed lists with error messages, and "Thử lại tất cả".
-- [x] **Bottom Navigation Bar (2.11)**: Floating glass tab bar with 5 tabs (Hôm nay, Danh sách, 64px raised center camera shutter, Tổng kết, Cá nhân).
+- [x] **Screen a - ÄÄƒng nháº­p (2.12 a)**: Logo, title, subtitle, "Tiáº¿p tá»¥c vá»›i Google" button, privacy note, offline test mode fallback pill.
+- [x] **Screen b - Cáº¥p quyá»n (2.12 b)**: Camera and location permission cards with rationale, "Cho phÃ©p", "Äá»ƒ sau", and "Má»Ÿ cÃ i Ä‘áº·t" for permanently denied state.
+- [x] **Screen c - Chá»¥p áº£nh (2.12 c)**: Full-screen camera preview, top controls (close, flash mode toggle, camera flip), live watermark preview (live clock + location/coordinates), 76px circular shutter button, gallery thumbnail. No bottom tab bar.
+- [x] **Screen d - ThÃªm khoáº£n chi (2.12 d)**: Watermarked photo preview (radius 24, height 220) with "Chá»¥p láº¡i", item name input, `MoneyField` (dots & "â‚«"), category chips, date-time picker, editable location, optional notes, sticky bottom "LÆ°u khoáº£n chi" button, and offline helper banner.
+- [x] **Screen e - Danh sÃ¡ch khoáº£n chi (2.12 e)**: Header greeting by time of day, MonthPicker, search bar (title, address, notes), horizontal category filter chips, glass summary card "Chi tiÃªu thÃ¡ng MM" with budget progress bar (80% warning, 100% danger), grouped by day (`SectionHeader` + daily sum), `ExpenseTile` with thumbnail, pull-to-refresh, lazy-loading pagination (50 items/page), `EmptyState`, and `OfflineBanner`.
+- [x] **Screen f - Chi tiáº¿t khoáº£n chi (2.12 f)**: Watermarked photo preview (tap opens zoomable viewer), item title, amount in VND, category chip, full date/time, location with clipboard copy, notes, detailed `SyncBadge` description, "Sá»­a" bottom sheet (photo immutable), and "XÃ³a" soft-delete with `ConfirmDialog`.
+- [x] **Screen g - Xem áº£nh toÃ n mÃ n hÃ¬nh (2.12 g)**: Dimmed background, `InteractiveViewer` with pinch-to-zoom (0.8x to 4.0x) and pan, dismiss button, and native image sharing via `SharePlus`.
+- [x] **Screen h - Tá»•ng káº¿t thÃ¡ng (2.12 h)**: MonthPicker, overview card (total, percentage vs previous month, handles prev=0), CustomPainter donut chart by category with color legend and percentages, CustomPainter daily bar chart with peak day highlighted, top 3 biggest expenses ranking, and "Xuáº¥t file CSV" button.
+- [x] **Screen i - CÃ¡ nhÃ¢n & CÃ i Ä‘áº·t (2.12 i)**: User avatar, name, email, theme selector (SÃ¡ng/Tá»‘i/Há»‡ thá»‘ng), monthly budget editor dialog, photo quality selector (Tiáº¿t kiá»‡m/CÃ¢n báº±ng/Cao), sync status & controls, and sign-out with `ConfirmDialog`.
+- [x] **Trung tÃ¢m Ä‘á»“ng bá»™ / SyncSheet (4.4, 4.5)**: Last sync timestamp, "Äá»“ng bá»™ ngay", Wi-Fi only toggle switch, itemized pending/failed lists with error messages, and "Thá»­ láº¡i táº¥t cáº£".
+- [x] **Bottom Navigation Bar (2.11)**: Floating glass tab bar with 5 tabs (HÃ´m nay, Danh sÃ¡ch, 64px raised center camera shutter, Tá»•ng káº¿t, CÃ¡ nhÃ¢n).
 
 ### Part 3 & 4: Core Logic & Engineering (All Completed)
 - [x] **Watermarking Engine (3.3)**: Rendered on background thread using `dart:ui` Canvas and `TextPainter` ensuring perfect Vietnamese diacritics rendering. Downscaled to selected photo quality, stripped of EXIF GPS, saved as 240px thumbnail and high-res JPEG.
@@ -451,38 +467,38 @@
 - **Output of `flutter doctor -v`**:
 ```
 [!] Flutter (Channel stable, 3.47.9, on Microsoft Windows [Version 10.0.26300.9711], locale vi-VN)
-    • Flutter version 3.47.9 on channel stable at D:\dev\flutter
-    • Upstream repository https://github.com/flutter/flutter.git
-    • Framework revision c197ca5199 (12 days ago), 2026-10-29 10:10:20 -0400
-    • Engine revision 89c39edfdf
-    • Dart version 3.13.7
-    • DevTools version 2.60.0
-    • Feature flags: enable-web, enable-linux-desktop, enable-macos-desktop, enable-windows-desktop, enable-android, enable-ios, cli-animations, enable-native-assets, enable-record-use, enable-swift-package-manager, omit-legacy-version-file, enable-lldb-debugging, enable-uiscene-migration
+    â€¢ Flutter version 3.47.9 on channel stable at D:\dev\flutter
+    â€¢ Upstream repository https://github.com/flutter/flutter.git
+    â€¢ Framework revision c197ca5199 (12 days ago), 2026-10-29 10:10:20 -0400
+    â€¢ Engine revision 89c39edfdf
+    â€¢ Dart version 3.13.7
+    â€¢ DevTools version 2.60.0
+    â€¢ Feature flags: enable-web, enable-linux-desktop, enable-macos-desktop, enable-windows-desktop, enable-android, enable-ios, cli-animations, enable-native-assets, enable-record-use, enable-swift-package-manager, omit-legacy-version-file, enable-lldb-debugging, enable-uiscene-migration
 
-[√] Windows Version (Windows 11 or higher, 26H2, 2009)
+[âˆš] Windows Version (Windows 11 or higher, 26H2, 2009)
 
-[√] Android toolchain - develop for Android devices (Android SDK version 36.0.0)
-    • Android SDK at D:\dev\android-sdk
-    • Emulator version unknown
-    • Platform android-36, build-tools 36.0.0
-    • Java binary at: D:\dev\jdk\bin\java
+[âˆš] Android toolchain - develop for Android devices (Android SDK version 36.0.0)
+    â€¢ Android SDK at D:\dev\android-sdk
+    â€¢ Emulator version unknown
+    â€¢ Platform android-36, build-tools 36.0.0
+    â€¢ Java binary at: D:\dev\jdk\bin\java
       This JDK is specified in your Flutter configuration.
-    • Java version OpenJDK Runtime Environment Temurin-17.0.21+9 (build 17.0.21+9)
-    • All Android licenses accepted.
+    â€¢ Java version OpenJDK Runtime Environment Temurin-17.0.21+9 (build 17.0.21+9)
+    â€¢ All Android licenses accepted.
 
-[√] Chrome - develop for the web
-    • Chrome at C:\Program Files\Google\Chrome\Application\chrome.exe
+[âˆš] Chrome - develop for the web
+    â€¢ Chrome at C:\Program Files\Google\Chrome\Application\chrome.exe
 
 [!] Visual Studio - develop Windows apps (SQL Server Management Studio 22 22.7.2)
-    • Note: Not required for Android mobile app build target.
+    â€¢ Note: Not required for Android mobile app build target.
 
-[√] Connected device (3 available)
-    • Windows (desktop) • windows • windows-x64
-    • Chrome (web)      • chrome  • web-javascript
-    • Edge (web)        • edge    • web-javascript
+[âˆš] Connected device (3 available)
+    â€¢ Windows (desktop) â€¢ windows â€¢ windows-x64
+    â€¢ Chrome (web)      â€¢ chrome  â€¢ web-javascript
+    â€¢ Edge (web)        â€¢ edge    â€¢ web-javascript
 
-[√] Network resources
-    • All expected network resources are available.
+[âˆš] Network resources
+    â€¢ All expected network resources are available.
 ```
 
 ---
@@ -580,7 +596,7 @@
   - `lib/models/expense.dart`: Added `ownerUid` field to model, constructor, `toMap`, `fromMap`, `toFirestoreMap`, and `Expense.create`.
   - `lib/data/expense_repository.dart`: Added `ownerUid` filtering to all repository queries (month, today, summary, pending sync, totals); added `expenseRepositoryProvider`.
   - `lib/screens/login_screen.dart`: Calls `claimUnassignedExpenses` upon successful sign-in so pre-existing data attaches to the first user.
-  - `lib/screens/settings_screen.dart`: Displays user Google displayName and email; displays warning dialog before signing out if pending or failed records exist (`Còn N khoản chưa đồng bộ...`).
+  - `lib/screens/settings_screen.dart`: Displays user Google displayName and email; displays warning dialog before signing out if pending or failed records exist (`CÃ²n N khoáº£n chÆ°a Ä‘á»“ng bá»™...`).
   - `lib/screens/add_expense_screen.dart`: Records new expense with the current user's `ownerUid`.
   - `lib/screens/today_screen.dart`, `lib/screens/expense_list_screen.dart`, `lib/screens/summary_screen.dart`, `lib/screens/sync_sheet.dart`, `lib/services/export_service.dart`, `lib/services/sync_engine.dart`: Switched to per-user repository queries.
   - `test/unit/user_isolation_test.dart`: Added unit tests verifying `ownerUid` mapping, per-user filtering, and Firestore owner path isolation.
@@ -609,11 +625,11 @@
   - `lib/models/app_settings.dart`: Replaced `wifiOnlySync` with `syncOverWifi` (default `true`) and `syncOverMobileData` (default `false`).
   - `lib/data/settings_store.dart`: Added migration mapping legacy `wifi_only_sync` to the new dual keys; persisted both keys.
   - `lib/services/sync_engine.dart`: Evaluated active network connection against the respective toggle (`ConnectivityResult.wifi` vs `ConnectivityResult.mobile`); prevented automatic sync when disallowed by network type.
-  - `lib/screens/settings_screen.dart`: Replaced single toggle with two separate switches ("Đồng bộ qua Wi-Fi" and "Đồng bộ qua 4G / 5G"); added confirmation dialog ("Bạn đang dùng 4G...") before manual sync if mobile sync is disabled.
+  - `lib/screens/settings_screen.dart`: Replaced single toggle with two separate switches ("Äá»“ng bá»™ qua Wi-Fi" and "Äá»“ng bá»™ qua 4G / 5G"); added confirmation dialog ("Báº¡n Ä‘ang dÃ¹ng 4G...") before manual sync if mobile sync is disabled.
   - `lib/screens/sync_sheet.dart`: Displayed both toggles; added confirmation dialog before manual sync if on mobile data and mobile sync is off.
   - `test/unit/sync_engine_test.dart`: Added test assertions verifying dual toggle behavior.
 - **How to Test**:
-  - Open Settings or SyncSheet. Toggle "Đồng bộ qua Wi-Fi" and "Đồng bộ qua 4G / 5G". Connect to mobile data with 4G/5G sync turned off: tap "Đồng bộ ngay" and confirm the warning dialog appears.
+  - Open Settings or SyncSheet. Toggle "Äá»“ng bá»™ qua Wi-Fi" and "Äá»“ng bá»™ qua 4G / 5G". Connect to mobile data with 4G/5G sync turned off: tap "Äá»“ng bá»™ ngay" and confirm the warning dialog appears.
 
 ## T5: Fix Permission Flow
 - **Root Cause**:
@@ -625,7 +641,7 @@
   - `lib/services/permission_service.dart`: Created unified permission orchestrator with concurrency guard (`_isRequesting`), enforcing strict sequential request order: CAMERA awaited first, then LOCATION awaited with a 10s timeout (`T5 a, b`). Notifies immediately via callback upon camera grant.
   - `lib/services/location_service.dart`: Removed redundant/uncoordinated permission request popups; enforced 10s GPS timeout (`T5 a`).
   - `lib/screens/permissions_screen.dart`: Integrated `WidgetsBindingObserver` to re-check statuses on app resume without infinite loading (`T5 e`); wired sequential request; displayed `ConfirmDialog` linking to `openAppSettings()` when permanently denied (`T5 d`).
-  - `lib/screens/camera_screen.dart`: Showed camera preview immediately once camera permission is granted without waiting for location (`T5 c`); integrated `WidgetsBindingObserver` to re-check on app resume; added fallback UI with "Mở Cài đặt" button (`openAppSettings()`) when camera permission is denied (`T5 d, e`).
+  - `lib/screens/camera_screen.dart`: Showed camera preview immediately once camera permission is granted without waiting for location (`T5 c`); integrated `WidgetsBindingObserver` to re-check on app resume; added fallback UI with "Má»Ÿ CÃ i Ä‘áº·t" button (`openAppSettings()`) when camera permission is denied (`T5 d, e`).
   - `test/unit/permission_service_test.dart`: Added unit tests verifying `PermissionFlowResult` calculations and singleton state.
 - **How to Test**:
   - Revoke camera and location permissions in Android app settings.
@@ -660,17 +676,17 @@
   - `lib/services/sync_engine.dart`: Added `currentStatus` getter and `_emitStatus` helper to track the live `SyncStatusInfo` state, including `lastError`.
   - `lib/screens/settings_screen.dart`:
     - Replaced hard-coded version with dynamic `_versionString` from `PackageInfo.fromPlatform()`.
-    - Added collapsible `GlassCard` ("Chẩn đoán kết nối") showing:
+    - Added collapsible `GlassCard` ("Cháº©n Ä‘oÃ¡n káº¿t ná»‘i") showing:
       * App version & build number
-      * Firebase connection status ("Đã kết nối" / "Chưa cấu hình")
-      * Signed-in user email (or "Chưa đăng nhập")
-      * Network type ("Wi-Fi", "4G / 5G", or "Không có mạng") via `connectivity_plus`
+      * Firebase connection status ("ÄÃ£ káº¿t ná»‘i" / "ChÆ°a cáº¥u hÃ¬nh")
+      * Signed-in user email (or "ChÆ°a Ä‘Äƒng nháº­p")
+      * Network type ("Wi-Fi", "4G / 5G", or "KhÃ´ng cÃ³ máº¡ng") via `connectivity_plus`
       * Pending sync queue & failure counts
-      * Last sync error message (or "Không có lỗi")
-      * imgBB API key configuration status ("Đã cấu hình" / "Chưa cấu hình") without printing the secret key.
+      * Last sync error message (or "KhÃ´ng cÃ³ lá»—i")
+      * imgBB API key configuration status ("ÄÃ£ cáº¥u hÃ¬nh" / "ChÆ°a cáº¥u hÃ¬nh") without printing the secret key.
 - **How to Test**:
-  - Open "Cá nhân & Cài đặt" tab, scroll down to check the dynamic version string.
-  - Tap "Chẩn đoán kết nối" to expand the diagnostics panel; verify Firebase connection, signed-in email, active network type, sync counts, last error, and imgBB key status ("Đã cấu hình", never exposing the raw key string).
+  - Open "CÃ¡ nhÃ¢n & CÃ i Ä‘áº·t" tab, scroll down to check the dynamic version string.
+  - Tap "Cháº©n Ä‘oÃ¡n káº¿t ná»‘i" to expand the diagnostics panel; verify Firebase connection, signed-in email, active network type, sync counts, last error, and imgBB key status ("ÄÃ£ cáº¥u hÃ¬nh", never exposing the raw key string).
 
 ## T8: Release Automation Script and Changelog
 - **Root Cause**:
@@ -729,13 +745,13 @@
   - `lib/services/auth_service.dart`: Added `ensureGoogleSignInInitialized()` guarded to await initialization once; verified `idToken` presence before building `GoogleAuthProvider.credential`; added `lastAuthError` storage; added `formatLoginError` helper to produce readable Vietnamese messages with error codes.
   - `lib/main.dart`: Initialized Google Sign-In via `AuthService.ensureGoogleSignInInitialized()`.
   - `lib/screens/login_screen.dart`: Prevented crash and showed on-screen warning banner if `googleServerClientId` is unconfigured; displayed concise Vietnamese error toast / text upon sign-in failure.
-  - `lib/screens/settings_screen.dart`: Surfaced `Lỗi đăng nhập gần nhất:` and `Google Client ID:` in the "Chẩn đoán kết nối" panel for technical debugging.
+  - `lib/screens/settings_screen.dart`: Surfaced `Lá»—i Ä‘Äƒng nháº­p gáº§n nháº¥t:` and `Google Client ID:` in the "Cháº©n Ä‘oÃ¡n káº¿t ná»‘i" panel for technical debugging.
   - `test/unit/auth_service_test.dart`: Added tests verifying `AppSecrets.hasGoogleServerClientId`, error capture in `lastAuthError`, and Vietnamese formatting in `formatLoginError`.
   - `tools/release.ps1`: Built signed release APK v1.1.1+3, updated `CHANGELOG.md`, and tagged `v1.1.1+3`.
 - **How to Test**:
   - Install `release\LocketNote-v1.1.1+3.apk` on a physical Android phone.
-  - Tap "Tiếp tục với Google": Google account chooser opens cleanly without `clientConfigurationError`.
-  - Open "Chẩn đoán kết nối" in Settings: verify Google Client ID shows "Đã cấu hình" and last login error is logged if sign-in fails.
+  - Tap "Tiáº¿p tá»¥c vá»›i Google": Google account chooser opens cleanly without `clientConfigurationError`.
+  - Open "Cháº©n Ä‘oÃ¡n káº¿t ná»‘i" in Settings: verify Google Client ID shows "ÄÃ£ cáº¥u hÃ¬nh" and last login error is logged if sign-in fails.
 ---
 
 ## Task A5b: Date/Time Field and Dialogs Audit & Fix
@@ -744,7 +760,7 @@
   - `lib/theme/app_theme.dart:15, 47`: `colorScheme.surface: Colors.transparent` was set in both `lightTheme` and `darkTheme`. In Material 3, dialogs, bottom sheets, and pickers derive their container color from `Theme.of(context).colorScheme.surface`, causing dialog surfaces to render completely transparent against the dimmed barrier scrim.
   - `lib/widgets/confirm_dialog.dart:67`: Container fill color used `fillColor.withValues(alpha: isDark ? 0.35 : 0.75)` on an already faint 8% white glass fill, resulting in ~2.8% opacity in dark mode.
 - **Audit of Dialogs and Sheets**:
-  1. *Date/Time Picker*: Replaced fragile system pickers with `DateTimePickerSheet` in `lib/widgets/date_time_picker_sheet.dart` using `CupertinoDatePicker` (`mode: dateAndTime`, 24h, Vietnamese locale labels, max 1 day in future, formatted `dd/MM/yyyy · HH:mm`, with "Xong" and "Hủy" buttons).
+  1. *Date/Time Picker*: Replaced fragile system pickers with `DateTimePickerSheet` in `lib/widgets/date_time_picker_sheet.dart` using `CupertinoDatePicker` (`mode: dateAndTime`, 24h, Vietnamese locale labels, max 1 day in future, formatted `dd/MM/yyyy Â· HH:mm`, with "Xong" and "Há»§y" buttons).
   2. *Monthly Budget Dialog (`SettingsScreen`)*: `AlertDialog` with explicit solid surface (`isDark ? Color(0xFF1E293B) : Colors.white`), borderRadius 24, touch target >= 48x48.
   3. *Delete Expense Confirmation (`ExpenseDetailScreen`)*: `ConfirmDialog` with solid frosted glass (`isDark ? Color(0xF21E293B) : Color(0xF2FFFFFF)`), high contrast border, destructive confirm styling.
   4. *Sign Out Confirmation (`SettingsScreen`)*: `ConfirmDialog` verified with clear typography and contrast in light and dark mode.
@@ -760,23 +776,23 @@
   - `lib/app.dart`: Configured `GlobalMaterialLocalizations.delegate`, `GlobalWidgetsLocalizations.delegate`, `GlobalCupertinoLocalizations.delegate`, `supportedLocales`, and `locale: Locale('vi', 'VN')`.
   - `lib/theme/app_theme.dart`: Fixed `colorScheme.surface` to solid colors (`Colors.white` / `Color(0xFF1E293B)`); configured `dialogTheme: DialogThemeData`, `datePickerTheme`, `timePickerTheme`, `bottomSheetTheme`.
   - `lib/widgets/confirm_dialog.dart`: Set solid frosted glass background (`Color(0xF21E293B)` / `Color(0xF2FFFFFF)`) with high-contrast borders.
-  - `lib/widgets/date_time_picker_sheet.dart`: Created glass bottom sheet wrapping `CupertinoDatePicker` with Vietnamese labels, 24h format, and "Xong" / "Hủy" buttons.
-  - `lib/screens/add_expense_screen.dart`: Integrated `DateTimePickerSheet.show()`, persistent `_dateTimeController`, formatting `dd/MM/yyyy · HH:mm`.
+  - `lib/widgets/date_time_picker_sheet.dart`: Created glass bottom sheet wrapping `CupertinoDatePicker` with Vietnamese labels, 24h format, and "Xong" / "Há»§y" buttons.
+  - `lib/screens/add_expense_screen.dart`: Integrated `DateTimePickerSheet.show()`, persistent `_dateTimeController`, formatting `dd/MM/yyyy Â· HH:mm`.
   - `test/widget/date_picker_dialog_test.dart`: Added widget test verifying sheet opening, Cupertino picker rendering, and confirm/cancel button actions.
 
 ---
 
 ## Task A5c: In-App Navigation and System Back Audit & Fix
 - **Audit Results**:
-  1. *AddExpenseScreen*: Top-left back button (`Key('add_expense_back_button')`, >= 48x48 touch target); "Chụp lại" button (>= 48x48); change tracking (`_hasChanges`); discard confirmation dialog ("Hủy khoản chi này? Dữ liệu chưa lưu sẽ mất." with "Ở lại" and "Hủy bỏ"); system back intercepted with `PopScope`.
+  1. *AddExpenseScreen*: Top-left back button (`Key('add_expense_back_button')`, >= 48x48 touch target); "Chá»¥p láº¡i" button (>= 48x48); change tracking (`_hasChanges`); discard confirmation dialog ("Há»§y khoáº£n chi nÃ y? Dá»¯ liá»‡u chÆ°a lÆ°u sáº½ máº¥t." with "á»ž láº¡i" and "Há»§y bá»"); system back intercepted with `PopScope`.
   2. *ExpenseDetailScreen*: Top-left back button (`Key('detail_back_button')`, >= 48x48); edit button (`Key('detail_edit_button')`, >= 48x48); edit bottom sheet with top-right close button (`Key('edit_sheet_close_button')`, >= 48x48), `PopScope`, dirty check against original expense data, prompts discard confirmation if modified.
-  3. *CameraScreen*: Top-left close button (`Key('camera_close_button')`, 48x48); flash toggle (`Key('camera_flash_button')`, 48x48); switch camera (`Key('camera_switch_button')`, 48x48); "Quay lại" secondary button on permission denied and loading states.
+  3. *CameraScreen*: Top-left close button (`Key('camera_close_button')`, 48x48); flash toggle (`Key('camera_flash_button')`, 48x48); switch camera (`Key('camera_switch_button')`, 48x48); "Quay láº¡i" secondary button on permission denied and loading states.
   4. *PhotoViewerScreen*: Top-left close button (`Key('photo_viewer_close_button')`, 48x48); top-right share button (`Key('photo_viewer_share_button')`, 48x48).
   5. *SyncSheet*: Top-right close button (`Key('sync_sheet_close_button')`, 48x48).
-  6. *PermissionsScreen*: "Để sau" ghost button (height 52) navigating back to home.
+  6. *PermissionsScreen*: "Äá»ƒ sau" ghost button (height 52) navigating back to home.
   7. *MainHomeScreen*: Root tab navigation wrapped in `PopScope`:
-     - On non-"Hôm nay" tabs (Danh sách, Tổng kết, Cá nhân) -> switches to tab 0 ("Hôm nay").
-     - On "Hôm nay" tab -> double back press within 2 seconds exits app via `SystemNavigator.pop()`; first press shows `AppToast.showInfo('Nhấn back lần nữa để thoát')`.
+     - On non-"HÃ´m nay" tabs (Danh sÃ¡ch, Tá»•ng káº¿t, CÃ¡ nhÃ¢n) -> switches to tab 0 ("HÃ´m nay").
+     - On "HÃ´m nay" tab -> double back press within 2 seconds exits app via `SystemNavigator.pop()`; first press shows `AppToast.showInfo('Nháº¥n back láº§n ná»¯a Ä‘á»ƒ thoÃ¡t')`.
      - Sheets and dialogs close first through Flutter's modal navigator route stack.
 - **Files Changed**:
   - `lib/screens/main_home_screen.dart`: Added `PopScope` with tab-switch-to-0 and 2-second double-back exit logic; imported `SystemNavigator` and `AppToast`.
