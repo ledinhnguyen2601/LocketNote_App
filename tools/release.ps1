@@ -30,6 +30,11 @@ if (!(Test-Path "D:\dev\jdk\bin\java.exe")) {
 # Android-focused configuration (prevent Windows plugin symlink failures)
 flutter config --no-enable-windows-desktop | Out-Null
 
+# Unblock engine binaries (prevent Windows Smart App Control blocking gen_snapshot)
+Get-ChildItem -Path "D:\dev\flutter\bin\cache" -Recurse -Filter "*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+    Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue
+}
+
 # 2. Read and parse pubspec.yaml
 $pubspecPath = "pubspec.yaml"
 if (!(Test-Path $pubspecPath)) {

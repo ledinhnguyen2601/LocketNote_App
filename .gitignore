@@ -58,3 +58,6 @@ key.properties
 android/key.properties
 D:/dev/downloads
 D:/dev/temp
+
+release/
+*.apk

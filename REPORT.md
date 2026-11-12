@@ -805,3 +805,13 @@
 
 
 
+
+---
+
+## Task A6: Release Build (v1.1.2+4)
+- **APK Path**: `D:\LocketNote_App\release\LocketNote-v1.1.2+4.apk` (and `release\LocketNote-latest.apk`)
+- **APK Size**: 23,627,420 bytes (22.53 MB)
+- **APK SHA-256**: `F84581977CF4BDE4F549514C4D1B93216AC9351DCD625B70CAA8B54D3D4FDE91`
+- **Release Signing**: Production keystore `D:\LocketNote_App\keys\locketnote-release.jks` with alias `locketnote`
+- **Verification**: `flutter analyze` 0 issues, `flutter test` 42/42 passed.
+- **Git Commit & Tag**: `2f9f0b8` (`v1.1.2+4`)
