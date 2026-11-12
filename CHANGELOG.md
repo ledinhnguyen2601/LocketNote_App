@@ -15,3 +15,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Fix Google Sign-In serverClientId
 - APK Size: 22.41 MB (23496672 bytes)
 - APK SHA-256: 2953DA8F472F64417615854AF1775AC49EA55270499C81589B18F619EFCA9297
+
+## [1.1.2+4] - 2026-11-12
+- Fix grey dialogs & date-time picker, in-app navigation and PopScope exit/back behavior
+- APK Size: 22.53 MB (23627420 bytes)
+- APK SHA-256: F84581977CF4BDE4F549514C4D1B93216AC9351DCD625B70CAA8B54D3D4FDE91
