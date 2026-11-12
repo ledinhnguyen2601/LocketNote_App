@@ -251,13 +251,17 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                   children: [
                     // Close button
                     IconButton(
+                      key: const Key('camera_close_button'),
                       icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                      padding: const EdgeInsets.all(12),
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: () => context.pop(),
                     ),
                     Row(
                       children: [
                         // Flash mode toggle
                         IconButton(
+                          key: const Key('camera_flash_button'),
                           icon: Icon(
                             _cameraService.flashMode == FlashMode.auto
                                 ? Icons.flash_auto_rounded
@@ -267,6 +271,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                             color: Colors.white,
                             size: 24,
                           ),
+                          padding: const EdgeInsets.all(12),
+                          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                           onPressed: () async {
                             await _cameraService.toggleFlash();
                             setState(() {});
@@ -275,7 +281,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                         // Switch camera button
                         if (_cameraService.hasMultipleCameras)
                           IconButton(
+                            key: const Key('camera_switch_button'),
                             icon: const Icon(Icons.flip_camera_ios_rounded, color: Colors.white, size: 24),
+                            padding: const EdgeInsets.all(12),
+                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                             onPressed: () async {
                               await _cameraService.switchCamera();
                               setState(() {});

@@ -64,11 +64,13 @@ class ConfirmDialog extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: glassTheme.fillColor.withValues(alpha: isDark ? 0.35 : 0.75),
+                  color: isDark ? const Color(0xF21E293B) : const Color(0xF2FFFFFF),
                   borderRadius: BorderRadius.circular(28),
                   border: Border.all(
-                    width: 1,
-                    color: glassTheme.borderColorStart.withValues(alpha: 0.5),
+                    width: 1.5,
+                    color: isDark
+                        ? const Color(0x4DFFFFFF)
+                        : const Color(0x33000000),
                   ),
                   boxShadow: glassTheme.shadows,
                 ),

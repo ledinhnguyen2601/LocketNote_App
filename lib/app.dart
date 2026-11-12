@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/router.dart';
 import 'screens/firebase_error_screen.dart';
@@ -17,6 +18,16 @@ class LocketNoteApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
 
+    const localizationsDelegates = [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ];
+    const supportedLocales = [
+      Locale('vi', 'VN'),
+      Locale('en', 'US'),
+    ];
+
     if (firebaseInitError != null) {
       return MaterialApp(
         title: 'Locket Note',
@@ -24,6 +35,9 @@ class LocketNoteApp extends ConsumerWidget {
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
         themeMode: themeMode,
+        locale: const Locale('vi', 'VN'),
+        localizationsDelegates: localizationsDelegates,
+        supportedLocales: supportedLocales,
         home: FirebaseInitErrorScreen(
           error: firebaseInitError!,
         ),
@@ -38,6 +52,9 @@ class LocketNoteApp extends ConsumerWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
+      locale: const Locale('vi', 'VN'),
+      localizationsDelegates: localizationsDelegates,
+      supportedLocales: supportedLocales,
       routerConfig: router,
     );
   }

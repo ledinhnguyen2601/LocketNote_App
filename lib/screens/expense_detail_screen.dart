@@ -102,44 +102,89 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
+        bool isDirty() {
+          return titleController.text.trim() != _expense!.title ||
+              currentAmount != _expense!.amountVnd ||
+              selectedCategory != _expense!.category ||
+              addressController.text.trim() != (_expense!.address ?? '') ||
+              noteController.text.trim() != (_expense!.note ?? '');
+        }
+
+        Future<bool> confirmDiscardEdit(BuildContext sheetCtx) async {
+          if (!isDirty()) return true;
+          final discard = await ConfirmDialog.show(
+            sheetCtx,
+            title: 'Hủy khoản chi này?',
+            message: 'Dữ liệu chưa lưu sẽ mất.',
+            confirmText: 'Hủy bỏ',
+            cancelText: 'Ở lại',
+            isDestructive: true,
+          );
+          return discard == true;
+        }
+
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             final isDark = Theme.of(ctx).brightness == Brightness.dark;
 
-            return Container(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(2),
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, result) async {
+                if (didPop) return;
+                if (await confirmDiscardEdit(ctx)) {
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                }
+              },
+              child: Container(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 16,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: 0.3),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Sửa khoản chi',
-                      style: AppTextStyles.heading.copyWith(
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Sửa khoản chi',
+                            style: AppTextStyles.heading.copyWith(
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('edit_sheet_close_button'),
+                            icon: const Icon(Icons.close_rounded, size: 24),
+                            padding: const EdgeInsets.all(12),
+                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                            onPressed: () async {
+                              if (await confirmDiscardEdit(ctx)) {
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              }
+                            },
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
 
                     // Title
                     GlassTextField(
@@ -240,7 +285,8 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                         }
                       },
                     ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -319,7 +365,10 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton(
+                    key: const Key('detail_back_button'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => context.pop(),
                   ),
                   Text(
@@ -329,7 +378,10 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                     ),
                   ),
                   IconButton(
+                    key: const Key('detail_edit_button'),
                     icon: const Icon(Icons.edit_outlined, size: 22),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: _showEditSheet,
                   ),
                 ],

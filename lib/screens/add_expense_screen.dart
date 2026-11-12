@@ -15,6 +15,8 @@ import '../utils/validators.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/buttons.dart';
 import '../widgets/category_chip.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/date_time_picker_sheet.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glass_text_field.dart';
 import '../widgets/gradient_background.dart';
@@ -44,6 +46,8 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
   late TextEditingController _addressController;
+  late TextEditingController _dateTimeController;
+  late final String _initialAddress;
 
   int _amountVnd = 0;
   String _selectedCategory = AppConstants.defaultCategory;
@@ -62,7 +66,11 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     if (initialAddress.isEmpty && widget.lat != null && widget.lng != null) {
       initialAddress = '${widget.lat!.toStringAsFixed(4)}, ${widget.lng!.toStringAsFixed(4)}';
     }
+    _initialAddress = initialAddress;
     _addressController = TextEditingController(text: initialAddress);
+    _dateTimeController = TextEditingController(
+      text: AppDateFormat.formatDateTime(_takenAtUtcMs),
+    );
   }
 
   @override
@@ -70,38 +78,58 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     _titleController.dispose();
     _noteController.dispose();
     _addressController.dispose();
+    _dateTimeController.dispose();
     super.dispose();
+  }
+
+  bool get _hasChanges {
+    return _titleController.text.trim().isNotEmpty ||
+        _amountVnd > 0 ||
+        _noteController.text.trim().isNotEmpty ||
+        _selectedCategory != AppConstants.defaultCategory ||
+        _addressController.text.trim() != _initialAddress ||
+        _takenAtUtcMs != widget.takenAtUtcMs;
+  }
+
+  Future<bool> _confirmDiscard() async {
+    if (!_hasChanges) return true;
+    final discard = await ConfirmDialog.show(
+      context,
+      title: 'Hủy khoản chi này?',
+      message: 'Dữ liệu chưa lưu sẽ mất.',
+      confirmText: 'Hủy bỏ',
+      cancelText: 'Ở lại',
+      isDestructive: true,
+    );
+    return discard == true;
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (await _confirmDiscard()) {
+      if (mounted) {
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        } else {
+          context.go('/');
+        }
+      }
+    }
   }
 
   Future<void> _pickDateTime() async {
     final currentLocal = DateTime.fromMillisecondsSinceEpoch(_takenAtUtcMs, isUtc: true).toLocal();
 
-    final pickedDate = await showDatePicker(
-      context: context,
-      initialDate: currentLocal,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
-      locale: const Locale('vi', 'VN'),
+    final picked = await DateTimePickerSheet.show(
+      context,
+      initialDateTime: currentLocal,
+      maximumDate: DateTime.now().add(const Duration(days: 1)),
     );
 
-    if (pickedDate != null && mounted) {
-      final pickedTime = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay.fromDateTime(currentLocal),
-      );
-
-      if (pickedTime != null && mounted) {
-        final newLocal = DateTime(
-          pickedDate.year,
-          pickedDate.month,
-          pickedDate.day,
-          pickedTime.hour,
-          pickedTime.minute,
-        );
-        setState(() {
-          _takenAtUtcMs = newLocal.toUtc().millisecondsSinceEpoch;
-        });
-      }
+    if (picked != null && mounted) {
+      setState(() {
+        _takenAtUtcMs = picked.toUtc().millisecondsSinceEpoch;
+        _dateTimeController.text = AppDateFormat.formatDateTime(_takenAtUtcMs);
+      });
     }
   }
 
@@ -181,32 +209,41 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      extendBody: true,
-      body: GradientBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Top Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                      onPressed: () => context.pop(),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Thêm khoản chi',
-                      style: AppTextStyles.title.copyWith(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        await _handleBackNavigation();
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: GradientBackground(
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Top Bar
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const Key('add_expense_back_button'),
+                        icon: const Icon(Icons.arrow_back_rounded),
                         color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        padding: const EdgeInsets.all(12),
+                        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                        onPressed: _handleBackNavigation,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Text(
+                        'Thêm khoản chi',
+                        style: AppTextStyles.title.copyWith(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
 
               // Scrollable Form content (stays usable with keyboard open - 2.12 d)
               Expanded(
@@ -268,9 +305,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                                 color: Colors.transparent,
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(16),
-                                  onTap: () => context.pop(),
+                                  onTap: _handleBackNavigation,
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
@@ -352,9 +389,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                       GlassTextField(
                         readOnly: true,
                         labelText: 'Ngày giờ',
-                        controller: TextEditingController(
-                          text: AppDateFormat.formatDateTime(_takenAtUtcMs),
-                        ),
+                        controller: _dateTimeController,
                         prefixIcon: const Icon(Icons.calendar_today_rounded, size: 18),
                         suffixIcon: const Icon(Icons.edit_calendar_rounded, size: 18),
                         onTap: _pickDateTime,
@@ -412,7 +447,8 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }
 

@@ -736,11 +736,62 @@
   - Install `release\LocketNote-v1.1.1+3.apk` on a physical Android phone.
   - Tap "Tiếp tục với Google": Google account chooser opens cleanly without `clientConfigurationError`.
   - Open "Chẩn đoán kết nối" in Settings: verify Google Client ID shows "Đã cấu hình" and last login error is logged if sign-in fails.
-- **Release Artifact**:
-  - **APK**: `D:\LocketNote_App\release\LocketNote-v1.1.1+3.apk` (and `release\LocketNote-latest.apk`)
-  - **Size**: 23,496,672 bytes (22.41 MB)
-  - **SHA-256**: `2953DA8F472F64417615854AF1775AC49EA55270499C81589B18F619EFCA9297`
-  - **Release SHA-1**: `C1:4B:F4:F8:D1:93:D5:FF:EB:45:C6:1F:C2:9F:73:8B:AA:03:07:F3`
+---
+
+## Task A5b: Date/Time Field and Dialogs Audit & Fix
+- **Root Cause Analysis**:
+  - `lib/app.dart:35`: `MaterialApp.router` (and fallback `MaterialApp`) omitted `localizationsDelegates` and `supportedLocales`. When `showDatePicker` was invoked with `locale: const Locale('vi', 'VN')`, the missing `GlobalMaterialLocalizations` caused localization lookup failure in release mode, leaving the modal barrier scrim mounted over an unrendered dialog.
+  - `lib/theme/app_theme.dart:15, 47`: `colorScheme.surface: Colors.transparent` was set in both `lightTheme` and `darkTheme`. In Material 3, dialogs, bottom sheets, and pickers derive their container color from `Theme.of(context).colorScheme.surface`, causing dialog surfaces to render completely transparent against the dimmed barrier scrim.
+  - `lib/widgets/confirm_dialog.dart:67`: Container fill color used `fillColor.withValues(alpha: isDark ? 0.35 : 0.75)` on an already faint 8% white glass fill, resulting in ~2.8% opacity in dark mode.
+- **Audit of Dialogs and Sheets**:
+  1. *Date/Time Picker*: Replaced fragile system pickers with `DateTimePickerSheet` in `lib/widgets/date_time_picker_sheet.dart` using `CupertinoDatePicker` (`mode: dateAndTime`, 24h, Vietnamese locale labels, max 1 day in future, formatted `dd/MM/yyyy · HH:mm`, with "Xong" and "Hủy" buttons).
+  2. *Monthly Budget Dialog (`SettingsScreen`)*: `AlertDialog` with explicit solid surface (`isDark ? Color(0xFF1E293B) : Colors.white`), borderRadius 24, touch target >= 48x48.
+  3. *Delete Expense Confirmation (`ExpenseDetailScreen`)*: `ConfirmDialog` with solid frosted glass (`isDark ? Color(0xF21E293B) : Color(0xF2FFFFFF)`), high contrast border, destructive confirm styling.
+  4. *Sign Out Confirmation (`SettingsScreen`)*: `ConfirmDialog` verified with clear typography and contrast in light and dark mode.
+  5. *Clear Data / Reset DB Confirmation (`SettingsScreen`)*: `ConfirmDialog` verified.
+  6. *Mobile Data Sync Prompt (`SyncSheet`)*: `ConfirmDialog` verified.
+  7. *System Settings Permission Dialog (`PermissionsScreen`)*: `ConfirmDialog` verified.
+  8. *Sync Center Sheet (`SyncSheet`)*: Modal bottom sheet with visible background (`Color(0xFF0F172A)` / `Colors.white`), close button, drag handle.
+  9. *Edit Expense Sheet (`ExpenseDetailScreen`)*: Modal bottom sheet with visible background, top-right close button, drag handle.
+  10. *Month Picker (`MonthPicker`)*: Updated left/right chevron icon button touch targets to minimum 48x48.
+  11. *Photo Quality Setting (`SettingsScreen`)*: Radio list options with clear selected state and labels.
+- **Files Created/Changed**:
+  - `pubspec.yaml`: Added `flutter_localizations:` from sdk `flutter`.
+  - `lib/app.dart`: Configured `GlobalMaterialLocalizations.delegate`, `GlobalWidgetsLocalizations.delegate`, `GlobalCupertinoLocalizations.delegate`, `supportedLocales`, and `locale: Locale('vi', 'VN')`.
+  - `lib/theme/app_theme.dart`: Fixed `colorScheme.surface` to solid colors (`Colors.white` / `Color(0xFF1E293B)`); configured `dialogTheme: DialogThemeData`, `datePickerTheme`, `timePickerTheme`, `bottomSheetTheme`.
+  - `lib/widgets/confirm_dialog.dart`: Set solid frosted glass background (`Color(0xF21E293B)` / `Color(0xF2FFFFFF)`) with high-contrast borders.
+  - `lib/widgets/date_time_picker_sheet.dart`: Created glass bottom sheet wrapping `CupertinoDatePicker` with Vietnamese labels, 24h format, and "Xong" / "Hủy" buttons.
+  - `lib/screens/add_expense_screen.dart`: Integrated `DateTimePickerSheet.show()`, persistent `_dateTimeController`, formatting `dd/MM/yyyy · HH:mm`.
+  - `test/widget/date_picker_dialog_test.dart`: Added widget test verifying sheet opening, Cupertino picker rendering, and confirm/cancel button actions.
+
+---
+
+## Task A5c: In-App Navigation and System Back Audit & Fix
+- **Audit Results**:
+  1. *AddExpenseScreen*: Top-left back button (`Key('add_expense_back_button')`, >= 48x48 touch target); "Chụp lại" button (>= 48x48); change tracking (`_hasChanges`); discard confirmation dialog ("Hủy khoản chi này? Dữ liệu chưa lưu sẽ mất." with "Ở lại" and "Hủy bỏ"); system back intercepted with `PopScope`.
+  2. *ExpenseDetailScreen*: Top-left back button (`Key('detail_back_button')`, >= 48x48); edit button (`Key('detail_edit_button')`, >= 48x48); edit bottom sheet with top-right close button (`Key('edit_sheet_close_button')`, >= 48x48), `PopScope`, dirty check against original expense data, prompts discard confirmation if modified.
+  3. *CameraScreen*: Top-left close button (`Key('camera_close_button')`, 48x48); flash toggle (`Key('camera_flash_button')`, 48x48); switch camera (`Key('camera_switch_button')`, 48x48); "Quay lại" secondary button on permission denied and loading states.
+  4. *PhotoViewerScreen*: Top-left close button (`Key('photo_viewer_close_button')`, 48x48); top-right share button (`Key('photo_viewer_share_button')`, 48x48).
+  5. *SyncSheet*: Top-right close button (`Key('sync_sheet_close_button')`, 48x48).
+  6. *PermissionsScreen*: "Để sau" ghost button (height 52) navigating back to home.
+  7. *MainHomeScreen*: Root tab navigation wrapped in `PopScope`:
+     - On non-"Hôm nay" tabs (Danh sách, Tổng kết, Cá nhân) -> switches to tab 0 ("Hôm nay").
+     - On "Hôm nay" tab -> double back press within 2 seconds exits app via `SystemNavigator.pop()`; first press shows `AppToast.showInfo('Nhấn back lần nữa để thoát')`.
+     - Sheets and dialogs close first through Flutter's modal navigator route stack.
+- **Files Changed**:
+  - `lib/screens/main_home_screen.dart`: Added `PopScope` with tab-switch-to-0 and 2-second double-back exit logic; imported `SystemNavigator` and `AppToast`.
+  - `lib/screens/add_expense_screen.dart`: Added `_hasChanges` change detection, `_confirmDiscard()`, `_handleBackNavigation()`, `PopScope`, and min 48x48 touch targets.
+  - `lib/screens/expense_detail_screen.dart`: Added `Key('detail_back_button')` and min 48x48 constraints; added close button and discard `PopScope` to edit bottom sheet.
+  - `lib/screens/camera_screen.dart`: Added explicit min 48x48 touch target constraints to close, flash, and switch camera buttons.
+  - `lib/screens/photo_viewer_screen.dart`: Added explicit min 48x48 touch targets to close and share buttons.
+  - `lib/screens/sync_sheet.dart`: Added min 48x48 touch target to close button.
+  - `lib/screens/settings_screen.dart`: Wrapped sync action buttons in `Expanded` to prevent infinite width; wrapped `SwitchListTile.adaptive` in `Material`.
+  - `lib/screens/expense_list_screen.dart`: Replaced overflowing `Row` headers with `Wrap` widgets.
+  - `lib/widgets/buttons.dart`: Added `Flexible` text truncation to `PrimaryButton` and `SecondaryButton`.
+  - `lib/widgets/month_picker.dart`: Set chevron buttons minWidth and minHeight to 48.
+  - `lib/widgets/app_toast.dart`: Added `showInfo` helper method.
+  - `test/widget/navigation_back_test.dart`: Added widget tests for AddExpenseScreen back button, discard confirmation dialog, and MainHomeScreen PopScope tab switching.
+
 
 
 

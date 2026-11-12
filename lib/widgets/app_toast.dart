@@ -45,6 +45,10 @@ class AppToast {
   static void showWarning(BuildContext context, String message) {
     show(context, message: message, type: ToastType.warning);
   }
+
+  static void showInfo(BuildContext context, String message) {
+    show(context, message: message, type: ToastType.info);
+  }
 }
 
 class _ToastWidget extends StatelessWidget {

@@ -132,6 +132,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               actions: [
                 TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
                   onPressed: () => Navigator.of(ctx).pop(),
                   child: Text(
                     'Hủy',
@@ -477,43 +481,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'Đồng bộ qua Wi-Fi',
-                      style: AppTextStyles.body.copyWith(
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  Material(
+                    color: Colors.transparent,
+                    child: SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Đồng bộ qua Wi-Fi',
+                        style: AppTextStyles.body.copyWith(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      'Tự động đồng bộ dữ liệu khi kết nối Wi-Fi',
-                      style: AppTextStyles.caption.copyWith(
-                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                      subtitle: Text(
+                        'Tự động đồng bộ dữ liệu khi kết nối Wi-Fi',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
                       ),
+                      value: settings.syncOverWifi,
+                      onChanged: (val) {
+                        ref.read(settingsProvider.notifier).setSyncOverWifi(val);
+                      },
                     ),
-                    value: settings.syncOverWifi,
-                    onChanged: (val) {
-                      ref.read(settingsProvider.notifier).setSyncOverWifi(val);
-                    },
                   ),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      'Đồng bộ qua dữ liệu di động (4G/5G)',
-                      style: AppTextStyles.body.copyWith(
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  Material(
+                    color: Colors.transparent,
+                    child: SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Đồng bộ qua dữ liệu di động (4G/5G)',
+                        style: AppTextStyles.body.copyWith(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      'Cho phép tự động tải ảnh và đồng bộ qua 4G/5G',
-                      style: AppTextStyles.caption.copyWith(
-                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                      subtitle: Text(
+                        'Cho phép tự động tải ảnh và đồng bộ qua 4G/5G',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
                       ),
+                      value: settings.syncOverMobileData,
+                      onChanged: (val) {
+                        ref.read(settingsProvider.notifier).setSyncOverMobileData(val);
+                      },
                     ),
-                    value: settings.syncOverMobileData,
-                    onChanged: (val) {
-                      ref.read(settingsProvider.notifier).setSyncOverMobileData(val);
-                    },
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -527,10 +537,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      SecondaryButton(
-                        label: 'Chi tiết',
-                        icon: const Icon(Icons.list_alt_rounded),
-                        onPressed: () => SyncSheet.show(context),
+                      Expanded(
+                        child: SecondaryButton(
+                          label: 'Chi tiết',
+                          icon: const Icon(Icons.list_alt_rounded),
+                          onPressed: () => SyncSheet.show(context),
+                        ),
                       ),
                     ],
                   ),

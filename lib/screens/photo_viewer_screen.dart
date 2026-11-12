@@ -90,7 +90,10 @@ class PhotoViewerScreen extends StatelessWidget {
                 children: [
                   // Close button
                   IconButton(
+                    key: const Key('photo_viewer_close_button'),
                     icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
 
@@ -114,7 +117,10 @@ class PhotoViewerScreen extends StatelessWidget {
 
                   // Share button
                   IconButton(
+                    key: const Key('photo_viewer_share_button'),
                     icon: const Icon(Icons.share_rounded, color: Colors.white, size: 24),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => _sharePhoto(context),
                   ),
                 ],

@@ -146,7 +146,10 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
                 ),
               ),
               IconButton(
+                key: const Key('sync_sheet_close_button'),
                 icon: const Icon(Icons.close_rounded),
+                padding: const EdgeInsets.all(12),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ],
