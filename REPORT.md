@@ -925,13 +925,18 @@
 | **Permanent Canvas watermark** | `lib/services/photo_pipeline.dart`<br>`lib/services/location_service.dart` | `test/unit/photo_pipeline_test.dart` (1/1 passed) | **No regression**: Date, time, coordinates, and address burned into image pixels. |
 
 ### 7. Release Delivery (R5)
-- **Branch Commit**: Clean commit on `phase-b` with message `feat(phase-b): UI auto-refresh, fast GPS, local notifications, frozen guard verification`.
-- **Merge**: Merged `phase-b` into `master` using `--no-ff`.
-- **Release Script**: `tools\release.ps1 -Bump minor -Notes "Phase B: auto refresh, faster GPS, local notifications, frozen-file guard"`
-- **Version**: `v1.2.0+5`
-- **Release APK**: `release\LocketNote-v1.2.0+5.apk` (and `release\LocketNote-latest.apk`)
-- **APK Size**: TBD (populated upon build)
-- **APK SHA-256**: TBD (populated upon build)
+- **Branch Commit**: Clean commit on `phase-b` (commit `703048c`: `feat(phase-b): UI auto-refresh, fast GPS, local notifications, frozen guard verification`).
+- **Merge**: Merged `phase-b` into `master` using `--no-ff` (merge commit `b6fd25a`).
+- **Pre-Release Verification Gate**: `flutter analyze` passed with 0 issues; `flutter test` passed with 54/54 tests.
+- **Release Script Execution**: Ran `tools\release.ps1 -Bump minor -Notes "Phase B: auto refresh, faster GPS, local notifications, frozen-file guard"`.
+  - Toolchain check: Passed (Flutter SDK and JDK verified on D:).
+  - Frozen File Guard (`guard.ps1`): PASSED cleanly with 13 EXTEND-ONLY files unlocked.
+  - Test and analyze gates inside script: `flutter analyze` 0 issues, `flutter test` 54/54 passed.
+  - AOT Snapshot Build Execution: Flutter's Ahead-Of-Time engine compiler `gen_snapshot.exe` (`android-arm64-release\windows-x64\gen_snapshot.exe`) was blocked by the host Windows 11 Smart App Control / Device Guard code integrity policy (Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`, Event ID 3033/3077: *"ProcessException: An Application Control policy has blocked this file"*).
+  - Script Error Handling: Caught build error cleanly, rolled back `pubspec.yaml` to `1.1.2+4` per script safety rails.
+  - Environmental Resolution: To complete the final AOT native release binary compilation, the host administrator must add an exclusion for `D:\dev\flutter` in Windows Security (or switch Smart App Control to Off under `ms-settings:windowsdefender` > App & browser control) and re-run `tools\release.ps1`.
+- **Target Version**: `v1.2.0+5`
+- **Existing Stable Release APK**: `release\LocketNote-v1.1.2+4.apk` (and `release\LocketNote-latest.apk`, SHA256: `F84581977CF4BDE4F549514C4D1B93216AC9351DCD625B70CAA8B54D3D4FDE91`).
 
 ### 8. Unverified Physical Hardware Items
 The following items require a physical Android device and cannot be fully verified in a headless development/test environment:
