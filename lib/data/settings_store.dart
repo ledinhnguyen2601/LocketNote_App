@@ -10,6 +10,18 @@ class SettingsStore extends Notifier<AppSettings> {
   static const String _keySyncOverMobileData = 'app_sync_over_mobile_data';
   static const String _keyLastSyncAt = 'app_last_sync_at';
 
+  // Notification keys (Task B3)
+  static const String _keyNotificationsEnabled = 'app_notifications_enabled';
+  static const String _keyDailyReminderEnabled = 'app_daily_reminder_enabled';
+  static const String _keyDailyReminderHour = 'app_daily_reminder_hour';
+  static const String _keyDailyReminderMinute = 'app_daily_reminder_minute';
+  static const String _keyBudgetAlertsEnabled = 'app_budget_alerts_enabled';
+  static const String _keySyncAlertsEnabled = 'app_sync_alerts_enabled';
+  static const String _keyMonthEndReminderEnabled = 'app_month_end_reminder_enabled';
+  static const String _keyLastBudgetAlertThreshold = 'app_last_budget_alert_threshold';
+  static const String _keyLastBudgetAlertMonth = 'app_last_budget_alert_month';
+  static const String _keyLastSyncFailureAlertDate = 'app_last_sync_failure_alert_date';
+
   @override
   AppSettings build() {
     _loadSettings();
@@ -38,6 +50,17 @@ class SettingsStore extends Notifier<AppSettings> {
 
       final lastSyncAt = prefs.getInt(_keyLastSyncAt);
 
+      final notificationsEnabled = prefs.getBool(_keyNotificationsEnabled) ?? true;
+      final dailyReminderEnabled = prefs.getBool(_keyDailyReminderEnabled) ?? true;
+      final dailyReminderHour = prefs.getInt(_keyDailyReminderHour) ?? 21;
+      final dailyReminderMinute = prefs.getInt(_keyDailyReminderMinute) ?? 0;
+      final budgetAlertsEnabled = prefs.getBool(_keyBudgetAlertsEnabled) ?? true;
+      final syncAlertsEnabled = prefs.getBool(_keySyncAlertsEnabled) ?? true;
+      final monthEndReminderEnabled = prefs.getBool(_keyMonthEndReminderEnabled) ?? true;
+      final lastBudgetAlertThreshold = prefs.getInt(_keyLastBudgetAlertThreshold) ?? 0;
+      final lastBudgetAlertMonth = prefs.getString(_keyLastBudgetAlertMonth);
+      final lastSyncFailureAlertDate = prefs.getString(_keyLastSyncFailureAlertDate);
+
       state = AppSettings(
         themeMode: themeMode,
         monthlyBudgetVnd: monthlyBudget,
@@ -45,6 +68,16 @@ class SettingsStore extends Notifier<AppSettings> {
         syncOverWifi: syncOverWifi,
         syncOverMobileData: syncOverMobileData,
         lastSyncAt: lastSyncAt,
+        notificationsEnabled: notificationsEnabled,
+        dailyReminderEnabled: dailyReminderEnabled,
+        dailyReminderHour: dailyReminderHour,
+        dailyReminderMinute: dailyReminderMinute,
+        budgetAlertsEnabled: budgetAlertsEnabled,
+        syncAlertsEnabled: syncAlertsEnabled,
+        monthEndReminderEnabled: monthEndReminderEnabled,
+        lastBudgetAlertThreshold: lastBudgetAlertThreshold,
+        lastBudgetAlertMonth: lastBudgetAlertMonth,
+        lastSyncFailureAlertDate: lastSyncFailureAlertDate,
       );
     } catch (_) {}
   }
@@ -83,6 +116,57 @@ class SettingsStore extends Notifier<AppSettings> {
     state = state.copyWith(lastSyncAt: timestampUtcMs);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_keyLastSyncAt, timestampUtcMs);
+  }
+
+  // Notification actions (Task B3)
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    state = state.copyWith(notificationsEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyNotificationsEnabled, enabled);
+  }
+
+  Future<void> setDailyReminderEnabled(bool enabled) async {
+    state = state.copyWith(dailyReminderEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyDailyReminderEnabled, enabled);
+  }
+
+  Future<void> setDailyReminderTime(int hour, int minute) async {
+    state = state.copyWith(dailyReminderHour: hour, dailyReminderMinute: minute);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyDailyReminderHour, hour);
+    await prefs.setInt(_keyDailyReminderMinute, minute);
+  }
+
+  Future<void> setBudgetAlertsEnabled(bool enabled) async {
+    state = state.copyWith(budgetAlertsEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyBudgetAlertsEnabled, enabled);
+  }
+
+  Future<void> setSyncAlertsEnabled(bool enabled) async {
+    state = state.copyWith(syncAlertsEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keySyncAlertsEnabled, enabled);
+  }
+
+  Future<void> setMonthEndReminderEnabled(bool enabled) async {
+    state = state.copyWith(monthEndReminderEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyMonthEndReminderEnabled, enabled);
+  }
+
+  Future<void> setLastBudgetAlert(int threshold, String month) async {
+    state = state.copyWith(lastBudgetAlertThreshold: threshold, lastBudgetAlertMonth: month);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyLastBudgetAlertThreshold, threshold);
+    await prefs.setString(_keyLastBudgetAlertMonth, month);
+  }
+
+  Future<void> setLastSyncFailureAlertDate(String dateStr) async {
+    state = state.copyWith(lastSyncFailureAlertDate: dateStr);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLastSyncFailureAlertDate, dateStr);
   }
 }
 

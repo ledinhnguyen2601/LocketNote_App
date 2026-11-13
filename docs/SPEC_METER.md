@@ -8,3 +8,4 @@ M5 Calculation: consumption = (current - previous) in tenths, displayed with 1 d
 M6 Output: result card (previous date and value, current date and value, consumption, amount), buttons "Sao chép tin nhắn" (Vietnamese template, for Zalo), "Chia sẻ", and "Ghi vào chi tiêu" (creates an expense, category Hóa đơn, title "Tiền điện tháng N", with the reading photo). History per meter; edit and delete of a reading with confirmation (logged in shared ledgers; only the owner edits or deletes there).
 M7 Honesty: say in the UI that the app can misread and the user must confirm. Pointer dials of water meters are not read; only the black digit drums.
 M8 Sync: readings and photos sync like expenses (imgBB + Firestore under the ledger path), in NEW service files that call the existing services without modifying them. Optional reminder "Nhắc chốt số ngày N lúc HH:mm" through NotificationService.
+

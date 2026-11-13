@@ -7,6 +7,7 @@ import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import '../services/photo_pipeline.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
@@ -187,6 +188,44 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       // Save to local SQLite database (Source of Truth - 3.1 & 3.4)
       final repo = ref.read(expenseRepositoryProvider);
       await repo.insert(expense);
+
+      // Task B3 N1 & N2: Cancel today's reminder & evaluate budget threshold
+      final now = DateTime.now();
+      final expenseDate = DateTime.fromMillisecondsSinceEpoch(expense.takenAt, isUtc: true).toLocal();
+
+      if (expenseDate.year == now.year && expenseDate.month == now.month && expenseDate.day == now.day) {
+        if (settings.notificationsEnabled && settings.dailyReminderEnabled) {
+          try {
+            await NotificationService.instance.scheduleDailyReminder(
+              hour: settings.dailyReminderHour,
+              minute: settings.dailyReminderMinute,
+              hasExpenseToday: true,
+            );
+          } catch (e) {
+            debugPrint('[NOTIFICATION] Error rescheduling daily reminder: $e');
+          }
+        }
+      }
+
+      if (settings.notificationsEnabled && settings.budgetAlertsEnabled) {
+        try {
+          final currentMonthStr = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+          final monthTotal = await repo.getTotalForMonth(now.year, now.month);
+          final lastThreshold = (settings.lastBudgetAlertMonth == currentMonthStr)
+              ? settings.lastBudgetAlertThreshold
+              : 0;
+          final alertedThreshold = await NotificationService.instance.checkBudgetThreshold(
+            monthTotalVnd: monthTotal,
+            budgetVnd: settings.monthlyBudgetVnd,
+            lastAlertedThreshold: lastThreshold,
+          );
+          if (alertedThreshold != null) {
+            await ref.read(settingsProvider.notifier).setLastBudgetAlert(alertedThreshold, currentMonthStr);
+          }
+        } catch (e) {
+          debugPrint('[NOTIFICATION] Error checking budget alert: $e');
+        }
+      }
 
       if (mounted) {
         AppToast.showSuccess(context, 'Đã lưu khoản chi');

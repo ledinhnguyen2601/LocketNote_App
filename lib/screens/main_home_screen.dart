@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/floating_glass_tab_bar.dart';
@@ -12,6 +15,7 @@ import '../widgets/gradient_background.dart';
 import 'expense_list_screen.dart';
 import 'settings_screen.dart';
 import 'summary_screen.dart';
+import 'sync_sheet.dart';
 import 'today_screen.dart';
 
 class MainHomeScreen extends ConsumerStatefulWidget {
@@ -24,6 +28,7 @@ class MainHomeScreen extends ConsumerStatefulWidget {
 class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   ProviderSubscription<AsyncValue<bool>>? _onlineSubscription;
+  StreamSubscription<String?>? _notificationSubscription;
   DateTime? _lastBackPressTime;
 
   final List<Widget> _screens = const [
@@ -41,6 +46,24 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
     // App start sync trigger (Task T3)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _triggerAutoSync();
+      _scheduleNotifications();
+    });
+
+    // Handle tapping on notifications (Task B3)
+    _notificationSubscription = NotificationService.instance.selectNotificationStream.stream.listen((payload) {
+      if (payload == null) return;
+      if (payload == 'route:/summary') {
+        setState(() => _currentIndex = 2);
+      } else if (payload == 'route:/settings') {
+        setState(() => _currentIndex = 3);
+      } else if (payload == 'route:/sync') {
+        setState(() => _currentIndex = 3);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) SyncSheet.show(context);
+        });
+      } else if (payload == 'route:/' || payload == 'route:/today') {
+        setState(() => _currentIndex = 0);
+      }
     });
 
     // Network change sync trigger (Task T3)
@@ -56,9 +79,37 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // App resume sync trigger (Task T3)
+    // App resume sync trigger (Task T3) & re-schedule notifications (Task B3)
     if (state == AppLifecycleState.resumed) {
       _triggerAutoSync();
+      _scheduleNotifications();
+    }
+  }
+
+  Future<void> _scheduleNotifications() async {
+    final settings = ref.read(settingsProvider);
+    if (!settings.notificationsEnabled) return;
+
+    if (settings.dailyReminderEnabled) {
+      try {
+        final repo = ref.read(expenseRepositoryProvider);
+        final todayExp = await repo.getExpensesForToday();
+        await NotificationService.instance.scheduleDailyReminder(
+          hour: settings.dailyReminderHour,
+          minute: settings.dailyReminderMinute,
+          hasExpenseToday: todayExp.isNotEmpty,
+        );
+      } catch (e) {
+        debugPrint('[NOTIFICATION] scheduleDailyReminder error: $e');
+      }
+    }
+
+    if (settings.monthEndReminderEnabled) {
+      try {
+        await NotificationService.instance.scheduleMonthEndReminder();
+      } catch (e) {
+        debugPrint('[NOTIFICATION] scheduleMonthEndReminder error: $e');
+      }
     }
   }
 
@@ -81,6 +132,7 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _onlineSubscription?.close();
+    _notificationSubscription?.cancel();
     super.dispose();
   }
 

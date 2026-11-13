@@ -1,13 +1,17 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../config/secrets.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/app_settings.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
@@ -235,8 +239,112 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _pickReminderTime(BuildContext context) async {
+    final settings = ref.read(settingsProvider);
+    DateTime tempTime = DateTime(2026, 1, 1, settings.dailyReminderHour, settings.dailyReminderMinute);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: Text('Hủy', style: TextStyle(color: isDark ? Colors.white70 : Colors.black54)),
+                  ),
+                  Text('Giờ nhắc hằng ngày', style: AppTextStyles.heading.copyWith(color: isDark ? Colors.white : Colors.black)),
+                  TextButton(
+                    onPressed: () async {
+                      final nav = Navigator.of(ctx);
+                      await ref.read(settingsProvider.notifier).setDailyReminderTime(tempTime.hour, tempTime.minute);
+                      nav.pop();
+                      if (mounted) {
+                        final repo = ref.read(expenseRepositoryProvider);
+                        final todayExp = await repo.getExpensesForToday();
+                        await NotificationService.instance.scheduleDailyReminder(
+                          hour: tempTime.hour,
+                          minute: tempTime.minute,
+                          hasExpenseToday: todayExp.isNotEmpty,
+                        );
+                        if (context.mounted) {
+                          AppToast.showSuccess(context, 'Đã cập nhật giờ nhắc nhở');
+                        }
+                      }
+                    },
+                    child: Text('Xong', style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(ctx).colorScheme.primary)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 200,
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat: true,
+                  initialDateTime: tempTime,
+                  onDateTimeChanged: (val) => tempTime = val,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showColorOsHelpDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text(
+            'Nhắc nhở trên ColorOS / Oppo',
+            style: AppTextStyles.heading.copyWith(color: isDark ? Colors.white : Colors.black),
+          ),
+          content: Text(
+            'Hệ điều hành ColorOS (Oppo / Realme / OnePlus) có cơ chế tiết kiệm pin rất nghiêm ngặt, có thể chặn thông báo khi tắt màn hình.\n\n'
+            'Để nhận nhắc nhở đúng giờ:\n'
+            '1. Vào Cài đặt máy > Ứng dụng > Quản lý ứng dụng > Locket Note.\n'
+            '2. Bật "Tự khởi chạy" (Auto-start).\n'
+            '3. Tại mục "Tiêu thụ pin" chọn "Không hạn chế" (Unrestricted).\n'
+            '4. Khóa ứng dụng trong màn hình Đa nhiệm (Recent apps).',
+            style: AppTextStyles.body.copyWith(
+              color: isDark ? Colors.white70 : Colors.black87,
+              fontSize: 14,
+              height: 1.5,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text('Đã hiểu', style: TextStyle(color: Theme.of(ctx).colorScheme.primary, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(expenseUpdateSignalProvider, (_, _) {
+      if (mounted) _loadDiagnostics();
+    });
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.watch(authStateProvider);
     final user = authState.value;
@@ -546,6 +654,202 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            // Section: Thông báo (Task B3)
+            Text(
+              'Thông báo',
+              style: AppTextStyles.heading.copyWith(
+                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Bật thông báo',
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Nhận nhắc nhở ghi chép và cảnh báo ngân sách',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
+                      ),
+                      value: settings.notificationsEnabled,
+                      onChanged: (val) async {
+                        if (val) {
+                          final granted = await NotificationService.instance.requestPermissionWithExplanation(context);
+                          if (!granted && context.mounted) {
+                            AppToast.showInfo(context, 'Chưa được cấp quyền thông báo');
+                          }
+                        }
+                        ref.read(settingsProvider.notifier).setNotificationsEnabled(val);
+                      },
+                    ),
+                  ),
+                  if (settings.notificationsEnabled) ...[
+                    const Divider(height: 24),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Nhắc nhở hằng ngày',
+                          style: AppTextStyles.body.copyWith(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Nhắc "Hôm nay bạn đã ghi chi tiêu chưa?"',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ),
+                        value: settings.dailyReminderEnabled,
+                        onChanged: (val) {
+                          ref.read(settingsProvider.notifier).setDailyReminderEnabled(val);
+                          if (!val) {
+                            NotificationService.instance.cancelDailyReminder();
+                          }
+                        },
+                      ),
+                    ),
+                    if (settings.dailyReminderEnabled)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _pickReminderTime(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Giờ nhắc hằng ngày',
+                                style: AppTextStyles.body.copyWith(
+                                  color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${settings.dailyReminderHour.toString().padLeft(2, '0')}:${settings.dailyReminderMinute.toString().padLeft(2, '0')}',
+                                  style: AppTextStyles.body.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Cảnh báo ngân sách',
+                          style: AppTextStyles.body.copyWith(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Thông báo khi chi tiêu chạm 80% và 100% hạn mức tháng',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ),
+                        value: settings.budgetAlertsEnabled,
+                        onChanged: (val) {
+                          ref.read(settingsProvider.notifier).setBudgetAlertsEnabled(val);
+                        },
+                      ),
+                    ),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Cảnh báo lỗi đồng bộ',
+                          style: AppTextStyles.body.copyWith(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Thông báo khi bản ghi lỗi quá 5 lần (tối đa 1 lần/ngày)',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ),
+                        value: settings.syncAlertsEnabled,
+                        onChanged: (val) {
+                          ref.read(settingsProvider.notifier).setSyncAlertsEnabled(val);
+                        },
+                      ),
+                    ),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Nhắc nhở cuối tháng',
+                          style: AppTextStyles.body.copyWith(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Nhắc tổng kết chi tiêu vào 20:00 ngày cuối tháng',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ),
+                        value: settings.monthEndReminderEnabled,
+                        onChanged: (val) {
+                          ref.read(settingsProvider.notifier).setMonthEndReminderEnabled(val);
+                          if (val) {
+                            NotificationService.instance.scheduleMonthEndReminder();
+                          }
+                        },
+                      ),
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SecondaryButton(
+                            label: 'Cài đặt hệ thống',
+                            icon: const Icon(Icons.settings_outlined, size: 18),
+                            onPressed: () => openAppSettings(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: Icon(Icons.help_outline_rounded, color: isDark ? Colors.white70 : Colors.black54),
+                          tooltip: 'Trợ giúp ColorOS / Oppo',
+                          onPressed: () => _showColorOsHelpDialog(context),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

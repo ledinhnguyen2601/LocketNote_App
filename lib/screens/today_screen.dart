@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
@@ -73,6 +74,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Task B1: Auto-update UI whenever ExpenseRepository writes
+    ref.listen(expenseUpdateSignalProvider, (_, _) {
+      if (mounted) _loadTodayExpenses();
+    });
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
     // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
