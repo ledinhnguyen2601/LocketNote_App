@@ -57,6 +57,18 @@ class AppSettings {
   final bool syncOverMobileData; // default false
   final int? lastSyncAt; // UTC ms
 
+  // Notification settings (Task B3)
+  final bool notificationsEnabled;
+  final bool dailyReminderEnabled;
+  final int dailyReminderHour;
+  final int dailyReminderMinute;
+  final bool budgetAlertsEnabled;
+  final bool syncAlertsEnabled;
+  final bool monthEndReminderEnabled;
+  final int lastBudgetAlertThreshold; // 0, 80, 100
+  final String? lastBudgetAlertMonth; // e.g. "2026-11"
+  final String? lastSyncFailureAlertDate; // e.g. "2026-11-13"
+
   const AppSettings({
     this.themeMode = 'system',
     this.monthlyBudgetVnd = 10000000, // 10 million VND default
@@ -64,6 +76,16 @@ class AppSettings {
     this.syncOverWifi = true,
     this.syncOverMobileData = false,
     this.lastSyncAt,
+    this.notificationsEnabled = true,
+    this.dailyReminderEnabled = true,
+    this.dailyReminderHour = 21,
+    this.dailyReminderMinute = 0,
+    this.budgetAlertsEnabled = true,
+    this.syncAlertsEnabled = true,
+    this.monthEndReminderEnabled = true,
+    this.lastBudgetAlertThreshold = 0,
+    this.lastBudgetAlertMonth,
+    this.lastSyncFailureAlertDate,
   });
 
   AppSettings copyWith({
@@ -73,6 +95,16 @@ class AppSettings {
     bool? syncOverWifi,
     bool? syncOverMobileData,
     int? lastSyncAt,
+    bool? notificationsEnabled,
+    bool? dailyReminderEnabled,
+    int? dailyReminderHour,
+    int? dailyReminderMinute,
+    bool? budgetAlertsEnabled,
+    bool? syncAlertsEnabled,
+    bool? monthEndReminderEnabled,
+    int? lastBudgetAlertThreshold,
+    String? lastBudgetAlertMonth,
+    String? lastSyncFailureAlertDate,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -81,6 +113,16 @@ class AppSettings {
       syncOverWifi: syncOverWifi ?? this.syncOverWifi,
       syncOverMobileData: syncOverMobileData ?? this.syncOverMobileData,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      dailyReminderEnabled: dailyReminderEnabled ?? this.dailyReminderEnabled,
+      dailyReminderHour: dailyReminderHour ?? this.dailyReminderHour,
+      dailyReminderMinute: dailyReminderMinute ?? this.dailyReminderMinute,
+      budgetAlertsEnabled: budgetAlertsEnabled ?? this.budgetAlertsEnabled,
+      syncAlertsEnabled: syncAlertsEnabled ?? this.syncAlertsEnabled,
+      monthEndReminderEnabled: monthEndReminderEnabled ?? this.monthEndReminderEnabled,
+      lastBudgetAlertThreshold: lastBudgetAlertThreshold ?? this.lastBudgetAlertThreshold,
+      lastBudgetAlertMonth: lastBudgetAlertMonth ?? this.lastBudgetAlertMonth,
+      lastSyncFailureAlertDate: lastSyncFailureAlertDate ?? this.lastSyncFailureAlertDate,
     );
   }
 }

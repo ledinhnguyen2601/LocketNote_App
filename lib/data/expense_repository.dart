@@ -1,12 +1,28 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import '../utils/date_format.dart';
 import 'local_db.dart';
 
 class ExpenseRepository {
   final String? _defaultUid;
+
+  static final StreamController<void> _changesController = StreamController<void>.broadcast();
+
+  /// Global broadcast stream emitting on every write operation (insert, update, delete, sync state change).
+  static Stream<void> get changes => _changesController.stream;
+
+  /// Emits a repository write notification so that reactive UI providers update immediately.
+  static void notifyChanged() {
+    if (!_changesController.isClosed) {
+      _changesController.add(null);
+    }
+  }
 
   ExpenseRepository({String? uid}) : _defaultUid = uid;
 
@@ -24,6 +40,7 @@ class ExpenseRepository {
       toInsert.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    notifyChanged();
   }
 
   /// Updates an existing expense record locally.
@@ -39,6 +56,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [expense.id],
     );
+    notifyChanged();
   }
 
   /// Soft deletes an expense locally (sets deleted = 1, syncStatus = pending).
@@ -55,6 +73,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
   }
 
   /// Permanently removes record from local DB (used after cloud sync confirmation).
@@ -65,6 +84,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
   }
 
   /// Fetches an expense by its ID.
@@ -177,11 +197,13 @@ class ExpenseRepository {
   /// On app start, resets records stuck in 'syncing' back to 'pending' (Part 4.4).
   Future<int> resetStuckSyncing() async {
     final db = await _db;
-    return await db.update(
+    final count = await db.update(
       LocalDb.tableExpenses,
       {'syncStatus': 'pending'},
       where: "syncStatus = 'syncing'",
     );
+    if (count > 0) notifyChanged();
+    return count;
   }
 
   /// Marks an expense as currently syncing.
@@ -193,6 +215,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
   }
 
   /// Marks an expense as successfully synced.
@@ -218,6 +241,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
   }
 
   /// Marks an expense as failed with error details and incremented retry count.
@@ -236,6 +260,33 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
+
+    // Task B3 N3: Sync failure alert when retryCount >= 5 (throttled to 1/day)
+    if (count >= 5) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final now = DateTime.now();
+        final todayStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        final lastAlertDate = prefs.getString('app_last_sync_failure_alert_date');
+        final notificationsEnabled = prefs.getBool('app_notifications_enabled') ?? true;
+        final syncAlertsEnabled = prefs.getBool('app_sync_alerts_enabled') ?? true;
+
+        if (notificationsEnabled && syncAlertsEnabled) {
+          final showed = await NotificationService.instance.checkAndShowSyncFailure(
+            failedCount: count,
+            todayDateStr: todayStr,
+            lastAlertDateStr: lastAlertDate,
+            expenseTitle: expense?.title,
+          );
+          if (showed) {
+            await prefs.setString('app_last_sync_failure_alert_date', todayStr);
+          }
+        }
+      } catch (e) {
+        debugPrint('[SYNC] Notification trigger error: $e');
+      }
+    }
   }
 
   /// Updates only the address field of an expense (for offline reverse geocoding backfill - 3.6).
@@ -247,6 +298,7 @@ class ExpenseRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyChanged();
   }
 
   /// Fetches expenses with lat/lng but null/empty address (for backfilling - 3.6).
@@ -474,11 +526,14 @@ class ExpenseRepository {
       where: whereClause,
       whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
     );
+    notifyChanged();
   }
 
   /// Assigns unowned rows to the first user logging in after migration.
   Future<int> claimUnassignedExpenses(String uid) async {
-    return await LocalDb.claimUnassignedExpenses(uid);
+    final count = await LocalDb.claimUnassignedExpenses(uid);
+    if (count > 0) notifyChanged();
+    return count;
   }
 }
 

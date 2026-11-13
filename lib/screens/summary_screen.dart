@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
@@ -99,6 +100,9 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(expenseUpdateSignalProvider, (_, _) {
+      if (mounted) _loadSummaryData();
+    });
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
     final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
@@ -172,6 +173,9 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(expenseUpdateSignalProvider, (_, _) {
+      if (mounted) _loadInitialData();
+    });
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.watch(authStateProvider);
     final user = authState.value;

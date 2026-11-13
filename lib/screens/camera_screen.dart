@@ -33,6 +33,14 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     _updateClock();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) => _updateClock());
+
+    // Task B2 a: Start location request immediately when camera screen opens
+    LocationService.startLocationFix(onUpdate: (loc) {
+      if (mounted) {
+        setState(() => _locationData = loc);
+      }
+    });
+
     _initializeCameraAndLocation();
   }
 
@@ -128,6 +136,25 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
 
     setState(() => _isTakingPicture = true);
     final takenAt = DateTime.now().toUtc().millisecondsSinceEpoch;
+
+    // Task B2 d: At shutter wait at most 2 seconds for an address; otherwise burn coordinates and backfill later
+    if (_locationData.lat != null && (_locationData.address == null || _locationData.address!.isEmpty)) {
+      final addrSw = Stopwatch()..start();
+      try {
+        final addr = await LocationService.reverseGeocode(_locationData.lat!, _locationData.lng!)
+            .timeout(const Duration(seconds: 2));
+        if (addr != null && addr.isNotEmpty) {
+          _locationData = LocationData(
+            lat: _locationData.lat,
+            lng: _locationData.lng,
+            address: addr,
+          );
+          debugPrint('[LOC] Resolved address before shutter in ${addrSw.elapsedMilliseconds}ms');
+        }
+      } catch (_) {
+        debugPrint('[LOC] Shutter address wait timed out (${addrSw.elapsedMilliseconds}ms); proceeding with coordinates');
+      }
+    }
 
     try {
       final xFile = await _cameraService.takePicture();
@@ -257,6 +284,39 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                       onPressed: () => context.pop(),
                     ),
+                    // Task B2 c: Small GPS status pin: grey while searching, green when ready
+                    Container(
+                      key: const Key('camera_gps_pin'),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: _locationData.isReady
+                              ? const Color(0xFF4ADE80).withValues(alpha: 0.5)
+                              : Colors.white24,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.location_on_rounded,
+                            size: 15,
+                            color: _locationData.isReady ? const Color(0xFF4ADE80) : Colors.white38,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _locationData.isReady ? 'GPS Sẵn sàng' : 'Tìm GPS...',
+                            style: TextStyle(
+                              color: _locationData.isReady ? const Color(0xFF4ADE80) : Colors.white60,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     Row(
                       children: [
                         // Flash mode toggle
@@ -325,7 +385,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      const Icon(Icons.location_on_rounded, size: 14, color: Colors.white),
+                      Icon(
+                        Icons.location_on_rounded,
+                        size: 14,
+                        color: _locationData.isReady ? const Color(0xFF4ADE80) : Colors.white38,
+                      ),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(

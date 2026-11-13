@@ -8,3 +8,4 @@ P5 Matching: normalise text (uppercase, remove accents, spaces and punctuation);
 P6 Texts: KHÔNG KHỚP: "Không tìm thấy đơn tương ứng trong danh sách bạn đã lưu. Đừng trả tiền (COD) hay đọc mã OTP trước khi xác minh với người đặt hoặc trong ứng dụng sàn." Never claim a parcel is "100% safe" or "definitely a scam", the OCR can be wrong.
 P7 On KHỚP: mark the order "Đã check" with the time, the parcel photo and the per-field result kept as proof. Tab "Đã check" lists past checks and their results so the user can review them later. A badge "N đơn đang chờ" on the tile.
 P8 Tests: unit tests for normalisation, masked matching, tracking regexes, amount parsing and the verdict logic using synthetic text (no real personal data).
+

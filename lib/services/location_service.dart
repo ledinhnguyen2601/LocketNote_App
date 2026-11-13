@@ -14,6 +14,8 @@ class LocationData {
     this.address,
   });
 
+  bool get isReady => lat != null && lng != null;
+
   String get watermarkLine {
     if (address != null && address!.isNotEmpty) {
       return address!;
@@ -28,50 +30,95 @@ class LocationData {
 class LocationService {
   static final Geocoding _geocoding = Geocoding();
 
-  /// Fetches current location. First tries last known position for instant response,
-  /// then requests a fresh position with a 10-second timeout without blocking shutter (Part 3.2 & T5).
-  static Future<LocationData> getCurrentLocation() async {
+  // In-memory 2-minute position cache (Task B2 b)
+  static LocationData? _cachedLocation;
+  static DateTime? _cachedTime;
+  static const Duration cacheDuration = Duration(minutes: 2);
+
+  static bool get hasValidCache {
+    if (_cachedLocation == null || _cachedTime == null) return false;
+    return DateTime.now().difference(_cachedTime!) < cacheDuration;
+  }
+
+  static LocationData? get cachedLocation => hasValidCache ? _cachedLocation : null;
+
+  /// Starts progressive location fix (Task B2 a, b, e):
+  /// 1. Reuses valid 2-minute cached location if available.
+  /// 2. Returns last known position immediately for fast UI feedback.
+  /// 3. Requests fresh fix with balanced accuracy and a 6-second timeout.
+  /// 4. Resolves address via reverse geocoding with timing.
+  /// Emits updates progressively via [onUpdate].
+  static Future<LocationData> startLocationFix({
+    void Function(LocationData)? onUpdate,
+  }) async {
+    final totalSw = Stopwatch()..start();
+
+    // 1. Check in-memory 2-minute cache
+    if (hasValidCache && _cachedLocation != null) {
+      debugPrint('[LOC] Using 2-minute cached position: ${_cachedLocation!.lat}, ${_cachedLocation!.lng} in ${totalSw.elapsedMilliseconds}ms');
+      onUpdate?.call(_cachedLocation!);
+      return _cachedLocation!;
+    }
+
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
+        debugPrint('[LOC] Location service disabled');
         return const LocationData();
       }
 
       final permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
+        debugPrint('[LOC] Location permission denied: $permission');
         return const LocationData();
       }
 
       Position? position;
-      // 1. Try last known position for fast UI display
+
+      // 2. Immediate last known position (fast first fix)
+      final firstFixSw = Stopwatch()..start();
       try {
         position = await Geolocator.getLastKnownPosition();
-      } catch (_) {}
+        if (position != null) {
+          final firstFixMs = firstFixSw.elapsedMilliseconds;
+          debugPrint('[LOC] First fix from last known: ${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)} in ${firstFixMs}ms');
+          final partial = LocationData(lat: position.latitude, lng: position.longitude);
+          onUpdate?.call(partial);
+        }
+      } catch (e) {
+        debugPrint('[LOC] getLastKnownPosition failed: $e');
+      }
 
-      // 2. Request fresh position with 10s timeout (T5 a)
+      // 3. Fresh fix with balanced accuracy and 6s timeout (Task B2 b)
+      final freshSw = Stopwatch()..start();
       try {
-        position = await Geolocator.getCurrentPosition(
+        final freshPos = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 10),
+            timeLimit: Duration(seconds: 6),
           ),
-        ).timeout(const Duration(seconds: 10));
+        ).timeout(const Duration(seconds: 6));
+        position = freshPos;
+        final freshMs = freshSw.elapsedMilliseconds;
+        debugPrint('[LOC] Fresh fix obtained: ${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)} in ${freshMs}ms (total: ${totalSw.elapsedMilliseconds}ms)');
+        onUpdate?.call(LocationData(lat: position.latitude, lng: position.longitude));
       } catch (e) {
-        debugPrint('Location fresh fix timeout or error: $e');
+        debugPrint('[LOC] Fresh fix timed out or failed (${freshSw.elapsedMilliseconds}ms): $e');
       }
 
       if (position == null) {
         return const LocationData();
       }
 
-      // 3. Try reverse geocoding if online (GPS works offline, but reverse geocoding needs network)
+      // 4. Reverse geocode with timing (Task B2 e)
       String? address;
+      final addrSw = Stopwatch()..start();
       try {
         final placemarks = await _geocoding.placemarkFromCoordinates(
           position.latitude,
           position.longitude,
-        ).timeout(const Duration(seconds: 4));
+        ).timeout(const Duration(seconds: 3));
 
         if (placemarks.isNotEmpty) {
           final place = placemarks.first;
@@ -86,25 +133,37 @@ class LocationService {
             address = parts.join(', ');
           }
         }
+        debugPrint('[LOC] Time to address: ${addrSw.elapsedMilliseconds}ms (address: $address)');
       } catch (e) {
-        debugPrint('Reverse geocoding unavailable (likely offline): $e');
+        debugPrint('[LOC] Reverse geocode unavailable/timed out (${addrSw.elapsedMilliseconds}ms): $e');
       }
 
-      return LocationData(
+      final result = LocationData(
         lat: position.latitude,
         lng: position.longitude,
         address: address,
       );
+
+      _cachedLocation = result;
+      _cachedTime = DateTime.now();
+      onUpdate?.call(result);
+      return result;
     } catch (e) {
-      debugPrint('Location service error: $e');
+      debugPrint('[LOC] Error during location acquisition: $e');
       return const LocationData();
     }
   }
 
+  /// Convenience method matching previous signature for backward compatibility.
+  static Future<LocationData> getCurrentLocation() async {
+    return await startLocationFix();
+  }
+
   /// Reverse geocodes given lat/lng to human-readable address. Returns null if offline/failed.
   static Future<String?> reverseGeocode(double lat, double lng) async {
+    final sw = Stopwatch()..start();
     try {
-      final placemarks = await _geocoding.placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 6));
+      final placemarks = await _geocoding.placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 4));
       if (placemarks.isNotEmpty) {
         final place = placemarks.first;
         final List<String> parts = [];
@@ -115,10 +174,13 @@ class LocationService {
         if (place.administrativeArea != null && place.administrativeArea!.isNotEmpty) {
           parts.add(place.administrativeArea!);
         }
-        if (parts.isNotEmpty) return parts.join(', ');
+        if (parts.isNotEmpty) {
+          debugPrint('[LOC] Time to address (reverseGeocode): ${sw.elapsedMilliseconds}ms');
+          return parts.join(', ');
+        }
       }
     } catch (e) {
-      debugPrint('Reverse geocode error: $e');
+      debugPrint('[LOC] Reverse geocode error: $e');
     }
     return null;
   }
