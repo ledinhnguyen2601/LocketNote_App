@@ -1,0 +1,43 @@
+# FROZEN PATHS SPECIFICATION (Rule 0.13)
+# Baseline: v1.1.2+4
+
+[STRICT]
+# Never edit in any phase.
+lib/services/auth_service.dart
+lib/services/photo_pipeline.dart
+lib/services/imgbb_service.dart
+lib/services/connectivity_service.dart
+lib/services/export_service.dart
+lib/theme/**
+test/unit/auth_service_test.dart
+test/unit/csv_export_test.dart
+test/unit/date_format_test.dart
+test/unit/expense_model_test.dart
+test/unit/month_aggregation_test.dart
+test/unit/permission_service_test.dart
+test/unit/photo_pipeline_test.dart
+test/unit/sync_engine_test.dart
+test/unit/user_isolation_test.dart
+test/unit/validators_test.dart
+test/widget/date_picker_dialog_test.dart
+test/widget/navigation_back_test.dart
+test/widget_test.dart
+
+[EXTEND-ONLY]
+# Edit only when current task lists file as ALLOWED and FROZEN_UNLOCK environment variable covers it.
+lib/services/sync_engine.dart
+lib/services/firestore_service.dart
+lib/services/camera_service.dart
+lib/services/location_service.dart
+lib/services/background_sync.dart
+lib/data/**
+lib/config/router.dart
+lib/app.dart
+lib/main.dart
+lib/screens/**
+lib/widgets/**
+pubspec.yaml
+android/app/src/main/AndroidManifest.xml
+android/app/build.gradle.kts
+android/build.gradle.kts
+android/settings.gradle.kts

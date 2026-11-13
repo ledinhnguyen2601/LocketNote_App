@@ -82,6 +82,13 @@ $newVersion = "$major.$minor.$patch+$build"
 $tag = "v$newVersion"
 Write-Host "Target new version ($Bump bump): $newVersion" -ForegroundColor Green
 
+# 2.5 Run Frozen File Guard (Rule 0.13 d)
+Write-Host "==> Running Frozen File Guard (guard.ps1)..." -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File "tools\guard.ps1"
+if ($LASTEXITCODE -ne 0) {
+    throw "Frozen file guard failed! Release build aborted per Rule 0.13 d."
+}
+
 if ($DryRun) {
     Write-Host "[DryRun] Would write version $newVersion to $pubspecPath" -ForegroundColor Magenta
     Write-Host "[DryRun] Would run flutter clean, flutter pub get, flutter analyze, flutter test" -ForegroundColor Magenta

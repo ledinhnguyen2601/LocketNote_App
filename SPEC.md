@@ -29,6 +29,15 @@ PART 0. WORKING RULES
     - Some small writes to C: by Windows itself can be unavoidable. If so, list them in REPORT.md. Do not hide them.
 0.11 VERSIONING RULE: the version in pubspec.yaml is MAJOR.MINOR.PATCH+BUILD. EVERY time you build an APK, the BUILD number must increase by 1 (Android needs this to allow installing over an older build). Bug fixes increase PATCH, new features increase MINOR. This round sets the version to 1.1.0+2.
 0.12 HONESTY RULE: no fake success anywhere (no fake login, no fake toast, no placeholder "synced"). If something fails, show the real error text.
+0.13 BASELINE AND FROZEN FILES. Build v1.1.2+4 is verified on a real phone (login, sync, offline save, watermark, date picker, settings).
+ a) Find the git tag of v1.1.2+4 (git tag). If it does not exist, commit everything and create tag stable-v1.1.2+4. Call it BASELINE.
+ b) Create tools\frozen_paths.txt with two lists. STRICT (never edit, in any phase): lib/services/auth_service.dart, lib/services/photo_pipeline.dart, lib/services/imgbb_service.dart, lib/services/connectivity_service.dart, lib/services/export_service.dart, lib/theme/**, and every test file that exists at BASELINE (tests may only be extended by adding NEW test files; never delete, skip or weaken an existing test). EXTEND-ONLY (edit only when the current task lists the file as ALLOWED, and then only by adding code or fixing the cited bug): lib/services/sync_engine.dart, firestore_service.dart, camera_service.dart, location_service.dart, background_sync.dart, lib/data/**, lib/config/router.dart, lib/app.dart, lib/main.dart, every existing screen and widget file, pubspec.yaml, android manifest and gradle files. New files are always allowed.
+ c) Create tools\guard.ps1: lists files changed since BASELINE (git diff --name-only BASELINE) and fails if any STRICT file changed; for EXTEND-ONLY files it fails unless the environment variable FROZEN_UNLOCK (comma-separated paths or globs) covers the file. It prints a table of EXTEND-ONLY files touched. Also support a -Staged switch that checks staged files only.
+ d) Install a git pre-commit hook that runs tools\guard.ps1 -Staged. Never use --no-verify. tools\release.ps1 must also run guard.ps1 and refuse to build if it fails.
+ e) PROOF: temporarily stage a change to a STRICT file, show that the commit is blocked, then revert it. Record this in REPORT.md.
+0.14 BRANCHES: do each phase on its own branch (phase-b). At the end, when flutter analyze and flutter test pass, merge into master with --no-ff and let release.ps1 tag it. If something fails, leave master untouched and say so.
+0.15 NEW PACKAGES ALLOWED for the roadmap (add to SPEC 5.2, justify sizes in REPORT.md): flutter_local_notifications, timezone, image_picker, google_mlkit_text_recognition, google_mlkit_barcode_scanning. ML Kit runs on device and offline. Add them only in the phase that needs them (Phase B needs only flutter_local_notifications and timezone).
+0.16 EVERY LATER PHASE starts by re-reading SPEC.md, its docs/SPEC_*.md file and the last REPORT.md section, then lists the ALLOWED frozen files it will touch before editing.
 
 ##########################################################
 PART 1. PRODUCT OVERVIEW
@@ -149,7 +158,7 @@ PART 5. BACKEND AND TECH STACK
   lib/widgets/ (all reusable widgets from 2.8)
   lib/utils/ (money_format.dart, date_format.dart, validators.dart)
   test/ (unit tests)
-5.2 Packages (use only these; justify any extra in REPORT.md): firebase_core, firebase_auth, google_sign_in, cloud_firestore, camera, geolocator, geocoding, permission_handler, sqflite, path_provider, path, shared_preferences, connectivity_plus, workmanager, http (or dio, choose one), flutter_image_compress, uuid, intl, go_router, share_plus, csv. State management: Riverpod (flutter_riverpod) only. No other state management, no heavy chart/animation/UI-kit packages.
+5.2 Packages (use only these; justify any extra in REPORT.md): firebase_core, firebase_auth, google_sign_in, cloud_firestore, camera, geolocator, geocoding, permission_handler, sqflite, path_provider, path, shared_preferences, connectivity_plus, workmanager, http (or dio, choose one), flutter_image_compress, uuid, intl, go_router, share_plus, csv. Roadmap packages (0.15): flutter_local_notifications, timezone, image_picker, google_mlkit_text_recognition, google_mlkit_barcode_scanning. State management: Riverpod (flutter_riverpod) only. No other state management, no heavy chart/animation/UI-kit packages.
 5.3 Firestore:
   - Collection path: locketnote_users/{uid}/expenses/{expenseId}
   - Set Firestore's own cache size (cacheSizeBytes) to a small value (for example 10 MB) because SQLite is the main offline store.
@@ -178,3 +187,13 @@ S11 Hardening: re-check every error case in 4.11, low-RAM review (no full-size i
 S12 Final: in REPORT.md write the final checklist of every screen and feature from Parts 2 to 4 marked done/not done, the full list under "Manual steps for the user", and known limitations. Reply in the chat with at most 5 lines.
 
 Begin now with Part 0.1 (create SPEC.md and REPORT.md), then S0 following the DISK RULE 0.10.
+
+##########################################################
+PART 8. ROADMAP
+##########################################################
+Phase B: Fixes + local notifications (B1 UI auto update, B2 faster GPS, B3 local notifications, B4 release v1.2.0+5).
+Phase C: Groups / Shared Ledgers (docs/SPEC_GROUP.md).
+Phase D: Meter scan / Quét tính số điện nước (docs/SPEC_METER.md).
+Phase E: Parcel check / Quét QR hàng (docs/SPEC_PARCEL.md).
+Order of execution: Phase B -> Phase C -> Phase D -> Phase E.
+
