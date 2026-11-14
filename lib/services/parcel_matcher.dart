@@ -90,15 +90,15 @@ class ParcelMatcher {
       }
     }
 
-    // Check remaining characters: if the shorter string has '*' at the boundary or longer has only '*'
+    // Check remaining characters: if the longer string has only '*'
     if (normA.length > minLen) {
       final remainingA = normA.substring(minLen);
-      if (normB.endsWith('*') || remainingA.replaceAll('*', '').isEmpty) {
+      if (remainingA.replaceAll('*', '').isEmpty) {
         return true;
       }
     } else if (normB.length > minLen) {
       final remainingB = normB.substring(minLen);
-      if (normA.endsWith('*') || remainingB.replaceAll('*', '').isEmpty) {
+      if (remainingB.replaceAll('*', '').isEmpty) {
         return true;
       }
     }
@@ -551,7 +551,7 @@ class ParcelMatcher {
       if (isPrepaidCodAlert) {
         advisory = prepaidCodAlertText;
       }
-    } else if (normParcelTracking.isEmpty && matchCount >= 3 && contradictionCount == 0) {
+    } else if (normParcelTracking.isEmpty && matchCount >= 3 && (contradictionCount == 0 || (contradictionCount == 1 && isPrepaidCodAlert))) {
       verdict = ParcelVerdictStatus.reviewNeeded;
       if (isPrepaidCodAlert) {
         advisory = prepaidCodAlertText;
@@ -615,11 +615,31 @@ class ParcelMatcher {
         tiedOrders: reviewResults.map((r) => r.matchedOrder!).toList(),
         comparisons: reviewResults.first.comparisons,
         isPrepaidCodAlert: reviewResults.any((r) => r.isPrepaidCodAlert),
-        advisoryText: reviewResults.first.advisoryText ?? 'Vui lòng kiểm tra lại thông tin đơn hàng.',
+        advisoryText: reviewResults.any((r) => r.isPrepaidCodAlert)
+            ? prepaidCodAlertText
+            : (reviewResults.first.advisoryText ?? 'Vui lòng kiểm tra lại thông tin đơn hàng.'),
       );
     }
 
-    // 3. Fallback: KHÔNG KHỚP
+    // 3. Fallback: Check if any candidate flagged isPrepaidCodAlert
+    final prepaidAlertMatches = results.where((r) => r.isPrepaidCodAlert).toList();
+    if (prepaidAlertMatches.isNotEmpty) {
+      prepaidAlertMatches.sort((a, b) {
+        final aMatches = a.comparisons.where((c) => c.status == FieldMatchStatus.match).length;
+        final bMatches = b.comparisons.where((c) => c.status == FieldMatchStatus.match).length;
+        return bMatches.compareTo(aMatches);
+      });
+      final bestAlert = prepaidAlertMatches.first;
+      return ParcelMatchResult(
+        verdict: ParcelVerdictStatus.mismatch,
+        matchedOrder: bestAlert.matchedOrder,
+        comparisons: bestAlert.comparisons,
+        isPrepaidCodAlert: true,
+        advisoryText: bestAlert.advisoryText ?? scamWarningText,
+      );
+    }
+
+    // 4. Fallback: KHÔNG KHỚP
     return const ParcelMatchResult(
       verdict: ParcelVerdictStatus.mismatch,
       advisoryText: scamWarningText,

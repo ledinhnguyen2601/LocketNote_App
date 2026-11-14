@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:locket_note/models/parcel_order.dart';
 import 'package:locket_note/models/parcel_verdict.dart';
@@ -54,6 +55,19 @@ void main() {
       expect(ParcelMatcher.maskedMatch('a***', 'Anh'), isTrue);
       expect(ParcelMatcher.maskedMatch('N*****', 'Nguyen'), isTrue);
       expect(ParcelMatcher.maskedMatch('b***', 'Anh'), isFalse);
+    });
+
+    test('rejects unconstrained wildcard matching without length check', () {
+      // '*' must not match arbitrary strings of different lengths
+      expect(ParcelMatcher.maskedMatch('*', 'ANY_STRING'), isFalse);
+      expect(ParcelMatcher.maskedMatch('ANY_STRING', '*'), isFalse);
+
+      // '098*' must not match arbitrary length phone numbers
+      expect(ParcelMatcher.maskedMatch('098*', '098999999999999'), isFalse);
+      expect(ParcelMatcher.maskedMatch('098999999999999', '098*'), isFalse);
+
+      // '098*' vs '09812' length difference with non-wildcard tail must fail
+      expect(ParcelMatcher.maskedMatch('098*', '09812'), isFalse);
     });
 
     test('phoneMatches handles +84 and formatting variations', () {
@@ -209,6 +223,48 @@ void main() {
       expect(result.advisoryText, contains('nhiều đơn hàng cùng khớp'));
     });
 
+    test('Prepaid vs COD Scam Alert triggers when tracking is unreadable and 3+ fields match', () {
+      // Order is prepaid (0₫), tracking unreadable (null or empty)
+      // but carrier + shop + phone match (matchCount = 3), parcel asks 200.000₫ COD
+      const scanned = ScannedParcelData(
+        trackingCode: null,
+        carrier: 'Shopee Express',
+        shopName: 'Anker Official Store',
+        recipientPhone: '098****321',
+        amountToPay: 200000, // Fraudulent COD!
+      );
+
+      final eval = ParcelMatcher.evaluateOrder(sampleOrder, scanned);
+      expect(eval.isPrepaidCodAlert, isTrue);
+      expect(eval.verdict, equals(ParcelVerdictStatus.reviewNeeded));
+      expect(eval.advisoryText, equals(ParcelMatcher.prepaidCodAlertText));
+
+      final result = ParcelMatcher.matchAgainstOrders([sampleOrder], scanned);
+      expect(result.isPrepaidCodAlert, isTrue);
+      expect(result.verdict, equals(ParcelVerdictStatus.reviewNeeded));
+      expect(result.matchedOrder?.id, equals(sampleOrder.id));
+      expect(result.advisoryText, equals(ParcelMatcher.prepaidCodAlertText));
+      expect(result.comparisons.any((c) => c.fieldKey == 'amountToPay' && c.isContradiction), isTrue);
+    });
+
+    test('Prepaid vs COD Scam Alert preserved when no candidate matches tracking (fallback)', () {
+      // Order is prepaid, scanned parcel has mismatched tracking and only carrier matches
+      // So candidate fails matchCount >= 3, dropping to fallback, but flagged COD alert!
+      const scanned = ScannedParcelData(
+        trackingCode: 'VTP999999999',
+        carrier: 'Viettel Post', // Different carrier
+        recipientPhone: '0911112222', // Different phone
+        amountToPay: 350000, // Fraudulent COD on prepaid!
+      );
+
+      final result = ParcelMatcher.matchAgainstOrders([sampleOrder], scanned);
+      expect(result.isPrepaidCodAlert, isTrue);
+      expect(result.verdict, equals(ParcelVerdictStatus.mismatch));
+      expect(result.matchedOrder?.id, equals(sampleOrder.id));
+      expect(result.advisoryText, contains('Không tìm thấy đơn tương ứng'));
+      expect(result.comparisons.isNotEmpty, isTrue);
+    });
+
     test('Empty pending orders list returns KHÔNG KHỚP with P6 scam text', () {
       const scanned = ScannedParcelData(
         trackingCode: 'SPXVN04123456789',
@@ -217,6 +273,73 @@ void main() {
       final result = ParcelMatcher.matchAgainstOrders([], scanned);
       expect(result.verdict, equals(ParcelVerdictStatus.mismatch));
       expect(result.advisoryText, equals(ParcelMatcher.scamWarningText));
+    });
+  });
+
+  group('ParcelOrder — Proof Results JSON Deserialization (P7)', () {
+    test('deserializes Map resultsJson structure with comparisons', () {
+      final comparisons = [
+        const FieldComparison(
+          fieldKey: 'carrier',
+          fieldLabel: 'Đơn vị vận chuyển',
+          orderValue: 'Shopee Express',
+          parcelValue: 'Shopee Express',
+          status: FieldMatchStatus.match,
+        ),
+        const FieldComparison(
+          fieldKey: 'amountToPay',
+          fieldLabel: 'Tiền thu (COD)',
+          orderValue: 'Đã thanh toán (0₫)',
+          parcelValue: '250000₫',
+          status: FieldMatchStatus.mismatch,
+          isContradiction: true,
+          note: 'Cảnh báo COD',
+        ),
+      ];
+
+      final matchResult = ParcelMatchResult(
+        verdict: ParcelVerdictStatus.reviewNeeded,
+        comparisons: comparisons,
+        isPrepaidCodAlert: true,
+        advisoryText: ParcelMatcher.prepaidCodAlertText,
+      );
+
+      final jsonStr = matchResult.toJson();
+      final decoded = jsonDecode(jsonStr);
+
+      expect(decoded, isA<Map<String, dynamic>>());
+      final list = (decoded['comparisons'] as List<dynamic>?) ?? [];
+      final parsed = list.map((c) => FieldComparison.fromMap(Map<String, dynamic>.from(c as Map))).toList();
+
+      expect(parsed.length, equals(2));
+      expect(parsed[0].fieldKey, equals('carrier'));
+      expect(parsed[0].status, equals(FieldMatchStatus.match));
+      expect(parsed[1].fieldKey, equals('amountToPay'));
+      expect(parsed[1].isContradiction, isTrue);
+    });
+
+    test('deserializes legacy List resultsJson structure', () {
+      final comparisons = [
+        const FieldComparison(
+          fieldKey: 'trackingCode',
+          fieldLabel: 'Mã vận đơn',
+          orderValue: 'SPX123',
+          parcelValue: 'SPX123',
+          status: FieldMatchStatus.match,
+        ),
+      ];
+
+      final jsonStr = jsonEncode(comparisons.map((c) => c.toMap()).toList());
+      final decoded = jsonDecode(jsonStr);
+
+      expect(decoded, isA<List<dynamic>>());
+      final parsed = (decoded as List)
+          .map((c) => FieldComparison.fromMap(Map<String, dynamic>.from(c as Map)))
+          .toList();
+
+      expect(parsed.length, equals(1));
+      expect(parsed[0].fieldKey, equals('trackingCode'));
+      expect(parsed[0].status, equals(FieldMatchStatus.match));
     });
   });
 }

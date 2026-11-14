@@ -435,8 +435,17 @@ class _ProofBottomSheet extends StatelessWidget {
     List<FieldComparison> comparisons = [];
     if (order.resultsJson != null && order.resultsJson!.isNotEmpty) {
       try {
-        final decoded = jsonDecode(order.resultsJson!) as List<dynamic>;
-        comparisons = decoded.map((c) => FieldComparison.fromMap(c as Map<String, dynamic>)).toList();
+        final decoded = jsonDecode(order.resultsJson!);
+        if (decoded is List) {
+          comparisons = decoded
+              .map((c) => FieldComparison.fromMap(Map<String, dynamic>.from(c as Map)))
+              .toList();
+        } else if (decoded is Map) {
+          final list = (decoded['comparisons'] as List<dynamic>?) ?? [];
+          comparisons = list
+              .map((c) => FieldComparison.fromMap(Map<String, dynamic>.from(c as Map)))
+              .toList();
+        }
       } catch (_) {}
     }
 
