@@ -35,3 +35,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Phase E: Parcel check, local OCR & barcode verification
 - APK Size: 68.69 MB (72023436 bytes)
 - APK SHA-256: E3A5CFF976F7C7F1BCDB1AE3F7730F8E3FA60E9C96CF754008FDEAFB70CED64C
+
+## [1.5.0+8] - 2026-11-15
+- Phase E: Parcel check, local OCR & barcode verification (Iter 2 fixes)
+- APK Size: 68.69 MB (72023432 bytes)
+- APK SHA-256: BE790B19410916F41AC5F2524A0E9E475A892F2EFACB8FD21C99835F61B73044
