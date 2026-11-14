@@ -20,3 +20,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Fix grey dialogs & date-time picker, in-app navigation and PopScope exit/back behavior
 - APK Size: 22.53 MB (23627420 bytes)
 - APK SHA-256: F84581977CF4BDE4F549514C4D1B93216AC9351DCD625B70CAA8B54D3D4FDE91
+
+## [1.2.0+5] - 2026-11-15
+- Phase C: Groups and Shared Ledgers (G1-G10, G11 toggle, schema v3, MergeEngine, tests, rules)
+- APK Size: 23.64 MB (24789905 bytes)
+- APK SHA-256: 87E2C157FD08E7E9D4168F35BF0D7887B3FA89693B8B7086F0287C7603B74796
