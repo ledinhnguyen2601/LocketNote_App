@@ -35,6 +35,7 @@
 - [x] Task B3: Local notifications (2 channels, Android 13 permission flow, inexact scheduling, boot receiver, N1-N4)
 - [x] Phase B Verification: Inventory, guard check, guard proof (0.13e), 54/54 tests passed, release build v1.2.0+5
 - [x] Phase C: Groups & Shared Ledgers (G1 to G10 + G11 optional switch, 92/92 tests passed)
+- [x] Phase D: Meter Scan (quét tính số điện nước) (M1 to M8, 109/109 tests passed, release build v1.3.0+6)
 
 ---
 
@@ -1085,6 +1086,73 @@ To enforce server-side security rules for shared ledgers, the project owner must
 - **Frozen File Guard**: PASSED cleanly.
 - **Static Analysis**: 0 issues found.
 - **Test Suite**: 92/92 tests passed.
+
+---
+
+### Step Phase D: Meter Scan (Quét tính số điện nước) (M1 to M8)
+- **Date/Time**: 2026-11-15 02:15 (UTC+7)
+- **What was done**:
+  1. **M1: Dependencies & Android Integration**:
+     - Added `google_mlkit_text_recognition: ^1.0.3` and `image_picker: ^1.1.2` to `pubspec.yaml`.
+     - Added ML Kit OCR model auto-download meta-data to `android/app/src/main/AndroidManifest.xml` (`com.google.mlkit.vision.DEPENDENCIES` = `ocr`).
+     - Added `android/app/proguard-rules.pro` with `-dontwarn` rules for optional ML Kit language packages and wired it into `android/app/build.gradle.kts` release build type.
+  2. **M2: SQLite Schema v4 Migration & Indexing**:
+     - Upgraded database version to 4 (`dbVersion = 4`) in `lib/data/local_db.dart`.
+     - Created `meters` table (id, name, type, unitPrice, fixedFee, baselineReadingTenths, baselineMonth, rolloverLimit, reminderDayOfMonth, ledgerId, createdAt, updatedAt).
+     - Created `meter_readings` table (id, meterId, valueTenths, consumptionTenths, costVnd, expenseId, imagePath, thumbPath, imageUrl, thumbUrl, takenAt, billingMonth, isEstimated, notes, syncStatus, retryCount, lastError, createdAt, updatedAt).
+     - Created 8 performance indexes: `idx_meters_ledger`, `idx_meters_type`, `idx_meter_readings_meter_taken`, `idx_meter_readings_ledger`, `idx_meter_readings_sync`, `idx_meter_readings_expense`, `idx_meter_readings_meter_month`, `idx_meter_readings_taken`.
+  3. **M3: Strict Integer Models, Repository & Scoped Providers**:
+     - Implemented `lib/models/meter.dart` and `lib/models/meter_reading.dart` strictly using integer arithmetic (tenths of VND and tenths of units; e.g. 123.4 kWh = 1234 tenths).
+     - Implemented `lib/data/meter_repository.dart` with full CRUD, previous reading lookup, monthly reading queries, and statistics/streak calculations.
+     - Implemented `lib/data/meter_providers.dart` dynamically scoped to `activeLedgerIdProvider`.
+  4. **M4: Pure Dart OCR Parser & Calculator Engines**:
+     - Implemented `MeterOcrParser` (`lib/services/meter_ocr_parser.dart`): extracts numeric candidates with 4-7 digits, maps common OCR confusions (`O`/`D`->`0`, `I`/`l`->`1`, `Z`->`2`, `S`->`5`, `G`/`b`->`6`, `B`->`8`, `q`->`9`), removes noise, and ranks candidates based on digit count and proximity to prior readings.
+     - Implemented `MeterCalculator` (`lib/services/meter_calculator.dart`): computes consumption and cost using integer round-half-up formula `(consumptionTenths * unitPrice + 5) ~/ 10 + fixedFee`. Handles first reading against baseline, normal consumption, dial turnover / rollover (`rolloverLimit`), and generates warnings if consumption exceeds 3x previous average.
+  5. **M5: Notifications**:
+     - Extended `lib/services/notification_service.dart` with `scheduleMeterReminder` (monthly inexact alarm on specified `reminderDayOfMonth` at 08:00) and `cancelMeterReminder`.
+  6. **M6: UI & Navigation**:
+     - Added "Tiện ích" section and "Quét tính số" tile on `TodayScreen` (`lib/screens/today_screen.dart`).
+     - Added 5 routes in `lib/config/router.dart`: `/meters`, `/meters/create`, `/meters/:meterId`, `/meters/:meterId/scan`, `/meters/:meterId/readings/:readingId`.
+     - Built `MeterCropOverlay` (`lib/widgets/meter_crop_overlay.dart`) featuring rule-of-thirds dial guide and focus box.
+     - Implemented all 5 screens: `MetersScreen`, `CreateMeterScreen`, `MeterDetailScreen`, `MeterScanScreen`, and `MeterReadingResultScreen`.
+     - Enforced strict safety protocol for frozen `PhotoPipeline`: created a temporary copy of camera/gallery images before passing to `PhotoPipeline.processPhoto` (preventing unexpected deletion of original picked files).
+     - Integrated expense creation from reading: generates expense under category "Hóa đơn" and saves link between reading and expense.
+  7. **M7: Firestore Cloud Security Rules**:
+     - Updated `firestore.rules` with helper functions `isValidMeter` and `isValidMeterReading`.
+     - Protected `/ledgers/{ledgerId}/meters/{meterId}` and `/readings/{readingId}` with member-based read/write access and strict schema validation.
+  8. **M8: Unit Testing & Verification**:
+     - Authored 17 unit tests:
+       - `test/unit/meter_calculation_test.dart` (baseline, normal, rollover, fixed fee, 3x spike warning, streak).
+       - `test/unit/meter_ocr_parser_test.dart` (candidate extraction, confusion mapping, ranking, fallback).
+       - `test/unit/meter_migration_test.dart` (v3 to v4 SQLite migration, table creation, index verification).
+     - Ran full test suite: **109/109 tests passed** (100% pass rate).
+     - Ran static analysis: `flutter analyze` completed with **0 issues found**.
+     - Ran frozen guard: `tools\guard.ps1` **PASSED cleanly**.
+
+---
+
+### APK Size Growth & Comparison (Rule 0.13 Verification)
+| Build Milestone | Version / Tag | APK File Size (Bytes) | Size (MB) | Delta vs Baseline | Delta vs Prev Phase |
+|---|---|---|---|---|---|
+| **Baseline** | `v1.1.2+4` | 23,627,420 bytes | 22.53 MB | - | - |
+| **Phase B** | `v1.2.0+5` (failed AOT) | N/A | N/A | - | - |
+| **Phase C** | `v1.2.0+5` | 24,789,905 bytes | 23.64 MB | +1,162,485 bytes (+1.11 MB) | +1,162,485 bytes (+1.11 MB) |
+| **Phase D** | `v1.3.0+6` | 56,525,419 bytes | 53.91 MB | +32,897,999 bytes (+31.37 MB) | +31,735,514 bytes (+30.27 MB) |
+
+*Note on APK Growth in Phase D*: The increase of ~30.27 MB is primarily attributed to bundling the on-device Google ML Kit Text Recognition native libraries (`com.google.android.gms:play-services-mlkit-text-recognition`) and model assets to enable 100% offline OCR recognition of electricity and water meter dials without cloud dependency.
+
+---
+
+### Release Delivery (Phase D)
+- **Tag**: `v1.3.0+6`
+- **Release APK**: `release\LocketNote-v1.3.0+6.apk`
+- **Latest Symlink/Copy**: `release\LocketNote-latest.apk`
+- **File Size**: 56,525,419 bytes (53.91 MB)
+- **SHA-256 Checksum**: `B98925DFB13850B44DDDFA97800BC24FA29DF35FC03A57CB676B13A91A5C1123`
+- **Frozen File Guard**: PASSED cleanly.
+- **Static Analysis**: 0 issues found.
+- **Test Suite**: 109/109 tests passed (100% pass rate).
+
 
 
 
