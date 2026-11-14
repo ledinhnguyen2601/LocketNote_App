@@ -25,3 +25,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Phase C: Groups and Shared Ledgers (G1-G10, G11 toggle, schema v3, MergeEngine, tests, rules)
 - APK Size: 23.64 MB (24789905 bytes)
 - APK SHA-256: 87E2C157FD08E7E9D4168F35BF0D7887B3FA89693B8B7086F0287C7603B74796
+
+## [1.3.0+6] - 2026-11-15
+- Phase D: Meter Scan (quét tính s? di?n nu?c)
+- APK Size: 53.91 MB (56525419 bytes)
+- APK SHA-256: B98925DFB13850B44DDDFA97800BC24FA29DF35FC03A57CB676B13A91A5C1123
