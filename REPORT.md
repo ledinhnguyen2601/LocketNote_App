@@ -1221,7 +1221,7 @@ To enforce server-side security rules for shared ledgers, the project owner must
 
 ---
 
-### Release Delivery (Phase E)
+### Release Delivery (Phase E — Iteration 1)
 - **Tag**: `v1.4.0+7`
 - **Release APK**: `release\LocketNote-v1.4.0+7.apk`
 - **Latest Symlink/Copy**: `release\LocketNote-latest.apk`
@@ -1230,6 +1230,40 @@ To enforce server-side security rules for shared ledgers, the project owner must
 - **Frozen File Guard**: PASSED cleanly.
 - **Static Analysis**: 0 issues found.
 - **Test Suite**: 144/144 tests passed (100% pass rate).
+
+---
+
+### Step Phase E Remediation (Iteration 2 Fixes)
+- **Date/Time**: 2026-11-15 06:05 (UTC+7)
+- **What was done**:
+  1. **Fixed Dead Code & COD Scam Alert Suppression (`lib/services/parcel_matcher.dart`)**:
+     - Updated condition in `ParcelMatcher.evaluateOrder` to:
+       `} else if (normParcelTracking.isEmpty && matchCount >= 3 && (contradictionCount == 0 || (contradictionCount == 1 && isPrepaidCodAlert))) {`
+       Resolving unreachable dead code and properly triggering `reviewNeeded` with `isPrepaidCodAlert = true` and `advisory = prepaidCodAlertText` when a prepaid order with fraudulent COD has unreadable tracking but matches on 3 other fields.
+     - In `ParcelMatcher.matchAgainstOrders`, preserved `isPrepaidCodAlert = true`, comparisons, and advisory text upon fallback mismatches rather than discarding the candidate details to a blank mismatch.
+     - In `ParcelMatcher.maskedMatch`, removed unconstrained wildcard matching without length check (`normB.endsWith('*')` / `normA.endsWith('*')`), preventing short prefix masks from falsely matching arbitrary length strings.
+  2. **Fixed `resultsJson` Deserialization in Proof Bottom Sheet (`lib/screens/parcel_screen.dart`)**:
+     - Updated `_ProofBottomSheet` to support both `List` and `Map<String, dynamic>` representations of `resultsJson` where `comparisons` is a key in the Map.
+     - Eliminated the swallowed `TypeError` (`_Map<String, dynamic> is not a subtype of type List<dynamic>`), successfully restoring rendering of the detailed per-field comparison table in the audit sheet.
+  3. **Unit & Widget Testing**:
+     - Added `test/widget/parcel_proof_sheet_test.dart` (2 tests) verifying that `_ProofBottomSheet` renders the comparison table for both Map and List `resultsJson` without errors.
+     - Added tests in `test/unit/parcel_matcher_test.dart` (5 tests) covering wildcard rejection without length checks, unreadable tracking COD scam alerts, fallback COD scam alert preservation, and resultsJson serialization/deserialization.
+     - Entire project test suite: **151/151 tests passed** (100% pass rate).
+     - Static analysis: `flutter analyze` completed with **0 issues found**.
+     - Frozen file guard: `tools\guard.ps1` **PASSED cleanly**.
+
+---
+
+### Release Delivery (Phase E — Iteration 2)
+- **Tag**: `v1.5.0+8`
+- **Release APK**: `release\LocketNote-v1.5.0+8.apk`
+- **Latest Symlink/Copy**: `release\LocketNote-latest.apk`
+- **File Size**: 72,023,432 bytes (68.69 MB)
+- **SHA-256 Checksum**: `BE790B19410916F41AC5F2524A0E9E475A892F2EFACB8FD21C99835F61B73044`
+- **Frozen File Guard**: PASSED cleanly.
+- **Static Analysis**: 0 issues found.
+- **Test Suite**: 151/151 tests passed (100% pass rate).
+
 
 
 
