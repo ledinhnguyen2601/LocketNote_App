@@ -283,4 +283,67 @@ class NotificationService {
   Future<void> cancelAll() async {
     await _plugin.cancelAll();
   }
+
+  /// Generates a deterministic notification ID for a given meter.
+  static int notificationIdForMeter(String meterId) =>
+      4000 + (meterId.hashCode.abs() % 5000);
+
+  /// M8: Schedules monthly meter reading reminder on the 'reminders' channel.
+  Future<void> scheduleMeterReminder({
+    required String meterId,
+    required String meterName,
+    required int dayOfMonth,
+    required int hour,
+    required int minute,
+  }) async {
+    final notifId = notificationIdForMeter(meterId);
+    await _plugin.cancel(notifId);
+
+    final now = tz.TZDateTime.now(tz.local);
+    final daysInCurrentMonth = DateTime(now.year, now.month + 1, 0).day;
+    final clampedDay = dayOfMonth > daysInCurrentMonth ? daysInCurrentMonth : dayOfMonth;
+
+    var scheduledDate = tz.TZDateTime(tz.local, now.year, now.month, clampedDay, hour, minute);
+    if (scheduledDate.isBefore(now)) {
+      final daysInNextMonth = DateTime(now.year, now.month + 2, 0).day;
+      final nextClampedDay = dayOfMonth > daysInNextMonth ? daysInNextMonth : dayOfMonth;
+      scheduledDate = tz.TZDateTime(tz.local, now.year, now.month + 1, nextClampedDay, hour, minute);
+    }
+
+    const androidDetails = AndroidNotificationDetails(
+      channelRemindersId,
+      channelRemindersName,
+      channelDescription: channelRemindersDesc,
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      icon: '@mipmap/ic_launcher',
+    );
+
+    final hh = hour.toString().padLeft(2, '0');
+    final mm = minute.toString().padLeft(2, '0');
+
+    try {
+      await _plugin.zonedSchedule(
+        notifId,
+        'Nhắc chốt số: $meterName',
+        'Đến ngày chốt số $meterName (ngày $dayOfMonth lúc $hh:$mm). Chạm để quét!',
+        scheduledDate,
+        const NotificationDetails(android: androidDetails),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
+        payload: 'route:/meters/$meterId',
+      );
+      debugPrint('[NOTIFICATION] Scheduled meter reminder for $meterName at $scheduledDate (ID: $notifId)');
+    } catch (e) {
+      debugPrint('[NOTIFICATION] scheduleMeterReminder error: $e');
+    }
+  }
+
+  /// Cancels monthly reminder for a given meter.
+  Future<void> cancelMeterReminder(String meterId) async {
+    final notifId = notificationIdForMeter(meterId);
+    await _plugin.cancel(notifId);
+    debugPrint('[NOTIFICATION] Cancelled meter reminder (ID: $notifId)');
+  }
 }

@@ -423,6 +423,47 @@ service cloud.firestore {
              (!('createdAt' in data) || data.createdAt is timestamp || (data.createdAt is int && data.createdAt > 0));
     }
 
+    function isValidMeter(meterId, ledgerId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+               'id', 'ledgerId', 'name', 'kind', 'unitLabel',
+               'unitPrice', 'fixedFee', 'counterDigits', 'hasRedDecimalDigit',
+               'createdBy', 'createdAt', 'updatedAt', 'deleted', 'syncStatus'
+             ]) &&
+             data.id == meterId &&
+             data.ledgerId == ledgerId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.kind in ['electric', 'water'] &&
+             data.unitLabel in ['kWh', 'm3', 'm³'] &&
+             data.unitPrice is int && data.unitPrice >= 0 &&
+             data.fixedFee is int && data.fixedFee >= 0 &&
+             data.counterDigits is int && data.counterDigits >= 1 && data.counterDigits <= 10 &&
+             data.hasRedDecimalDigit is bool &&
+             data.createdBy is string && data.createdBy.size() > 0 &&
+             data.deleted is bool &&
+             (data.createdAt is int || data.createdAt is timestamp) &&
+             (data.updatedAt is int || data.updatedAt is timestamp);
+    }
+
+    function isValidMeterReading(readingId, meterId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+               'id', 'meterId', 'valueTenths', 'takenAt',
+               'source', 'confirmed', 'createdBy', 'createdAt',
+               'updatedAt', 'deleted', 'syncStatus'
+             ]) &&
+             data.id == readingId &&
+             data.meterId == meterId &&
+             data.valueTenths is int && data.valueTenths >= 0 &&
+             data.takenAt is int && data.takenAt > 0 &&
+             data.source in ['ocr', 'manual'] &&
+             data.confirmed is bool &&
+             data.createdBy is string && data.createdBy.size() > 0 &&
+             data.deleted is bool &&
+             (data.createdAt is int || data.createdAt is timestamp) &&
+             (data.updatedAt is int || data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -504,6 +545,53 @@ service cloud.firestore {
 
         // Strictly append-only: updates and deletes are forbidden for everyone including owner
         allow update, delete: if false;
+      }
+
+      // 5. Subcollection: Meters (Phase D)
+      match /meters/{meterId} {
+        // Read: only signed-in members of the ledger
+        allow read: if isMember(ledgerId);
+
+        // Create: member can create with createdBy == request.auth.uid
+        allow create: if isMember(ledgerId) &&
+                         request.resource.data.createdBy == request.auth.uid &&
+                         request.resource.data.ledgerId == ledgerId &&
+                         isValidMeter(meterId, ledgerId);
+
+        // Update: member can update while preserving immutable fields
+        allow update: if isMember(ledgerId) &&
+                         request.resource.data.id == resource.data.id &&
+                         request.resource.data.ledgerId == resource.data.ledgerId &&
+                         request.resource.data.createdBy == resource.data.createdBy &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidMeter(meterId, ledgerId);
+
+        // Delete: only ledger owner can delete (M6)
+        allow delete: if isLedgerOwner(ledgerId);
+
+        // Nested Subcollection: Readings (Phase D)
+        match /readings/{readingId} {
+          // Read: only signed-in members of the ledger
+          allow read: if isMember(ledgerId);
+
+          // Create: member can create with createdBy == request.auth.uid
+          allow create: if isMember(ledgerId) &&
+                           request.resource.data.createdBy == request.auth.uid &&
+                           request.resource.data.meterId == meterId &&
+                           isValidMeterReading(readingId, meterId);
+
+          // Update: creator update or ledger owner update
+          allow update: if isMember(ledgerId) &&
+                           (isLedgerOwner(ledgerId) || resource.data.createdBy == request.auth.uid) &&
+                           request.resource.data.id == resource.data.id &&
+                           request.resource.data.meterId == resource.data.meterId &&
+                           request.resource.data.createdBy == resource.data.createdBy &&
+                           request.resource.data.createdAt == resource.data.createdAt &&
+                           isValidMeterReading(readingId, meterId);
+
+          // Delete: only ledger owner can delete (M6)
+          allow delete: if isLedgerOwner(ledgerId);
+        }
       }
     }
 

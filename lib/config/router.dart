@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../models/meter.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/camera_screen.dart';
+import '../screens/create_meter_screen.dart';
 import '../screens/expense_detail_screen.dart';
 import '../screens/join_ledger_screen.dart';
 import '../screens/ledger_activity_log_screen.dart';
@@ -13,6 +15,10 @@ import '../screens/ledger_members_screen.dart';
 import '../screens/ledgers_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/main_home_screen.dart';
+import '../screens/meter_detail_screen.dart';
+import '../screens/meter_reading_result_screen.dart';
+import '../screens/meter_scan_screen.dart';
+import '../screens/meters_screen.dart';
 import '../screens/permissions_screen.dart';
 import '../screens/widget_gallery_screen.dart';
 import '../services/auth_service.dart';
@@ -163,6 +169,60 @@ final routerProvider = Provider<GoRouter>((ref) {
             context: context,
             state: state,
             child: LedgerActivityLogScreen(ledgerId: ledgerId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/meters',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const MetersScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/meters/create',
+        pageBuilder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final meter = extra?['meter'] as Meter?;
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: CreateMeterScreen(meter: meter),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/meters/:meterId',
+        pageBuilder: (context, state) {
+          final meterId = state.pathParameters['meterId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: MeterDetailScreen(meterId: meterId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/meters/:meterId/scan',
+        pageBuilder: (context, state) {
+          final meterId = state.pathParameters['meterId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: MeterScanScreen(meterId: meterId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/meters/:meterId/readings/:readingId',
+        pageBuilder: (context, state) {
+          final meterId = state.pathParameters['meterId'] ?? '';
+          final readingId = state.pathParameters['readingId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: MeterReadingResultScreen(meterId: meterId, readingId: readingId),
           );
         },
       ),

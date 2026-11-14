@@ -4,11 +4,13 @@ import 'package:sqflite/sqflite.dart';
 
 class LocalDb {
   static const String _dbName = 'locket_note.db';
-  static const int dbVersion = 3;
+  static const int dbVersion = 4;
 
   static const String tableExpenses = 'expenses';
   static const String tableLedgers = 'ledgers';
   static const String tableActivityLogs = 'activity_logs';
+  static const String tableMeters = 'meters';
+  static const String tableMeterReadings = 'meter_readings';
 
   static Database? _database;
 
@@ -35,6 +37,9 @@ class LocalDb {
         }
         if (oldVersion < 3) {
           await upgradeToV3(db);
+        }
+        if (oldVersion < 4) {
+          await upgradeToV4(db);
         }
       },
     );
@@ -113,6 +118,61 @@ class LocalDb {
       )
     ''');
     await db.execute('CREATE INDEX idx_activity_logs_ledgerId_createdAt ON $tableActivityLogs(ledgerId, createdAt DESC)');
+
+    await db.execute('''
+      CREATE TABLE $tableMeters (
+        id TEXT PRIMARY KEY,
+        ledgerId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        unitLabel TEXT NOT NULL,
+        unitPrice INTEGER NOT NULL,
+        fixedFee INTEGER NOT NULL DEFAULT 0,
+        counterDigits INTEGER NOT NULL DEFAULT 5,
+        hasRedDecimalDigit INTEGER NOT NULL DEFAULT 1,
+        reminderDay INTEGER,
+        reminderTime TEXT,
+        createdBy TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deleted INTEGER NOT NULL DEFAULT 0,
+        syncStatus TEXT NOT NULL DEFAULT 'pending'
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_meters_ledgerId ON $tableMeters(ledgerId)');
+    await db.execute('CREATE INDEX idx_meters_deleted ON $tableMeters(deleted)');
+    await db.execute('CREATE INDEX idx_meters_syncStatus ON $tableMeters(syncStatus)');
+
+    await db.execute('''
+      CREATE TABLE $tableMeterReadings (
+        id TEXT PRIMARY KEY,
+        meterId TEXT NOT NULL,
+        ledgerId TEXT NOT NULL,
+        valueTenths INTEGER NOT NULL,
+        photoLocalPath TEXT,
+        thumbPath TEXT,
+        imageUrl TEXT,
+        imageDeleteUrl TEXT,
+        thumbUrl TEXT,
+        takenAt INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'ocr',
+        ocrRaw TEXT,
+        confirmed INTEGER NOT NULL DEFAULT 1,
+        isBaseline INTEGER NOT NULL DEFAULT 0,
+        consumptionTenths INTEGER,
+        amountVnd INTEGER,
+        createdBy TEXT NOT NULL,
+        syncStatus TEXT NOT NULL DEFAULT 'pending',
+        deleted INTEGER NOT NULL DEFAULT 0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_meter_readings_meterId ON $tableMeterReadings(meterId)');
+    await db.execute('CREATE INDEX idx_meter_readings_meterId_takenAt ON $tableMeterReadings(meterId, takenAt DESC)');
+    await db.execute('CREATE INDEX idx_meter_readings_ledgerId ON $tableMeterReadings(ledgerId)');
+    await db.execute('CREATE INDEX idx_meter_readings_syncStatus ON $tableMeterReadings(syncStatus)');
+    await db.execute('CREATE INDEX idx_meter_readings_deleted ON $tableMeterReadings(deleted)');
   }
 
   /// Upgrade helper for migrating existing database to v3
@@ -169,6 +229,64 @@ class LocalDb {
       )
     ''');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_activity_logs_ledgerId_createdAt ON $tableActivityLogs(ledgerId, createdAt DESC)');
+  }
+
+  /// Upgrade helper for migrating existing database to v4 (Phase D: Meters & Meter Readings)
+  static Future<void> upgradeToV4(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableMeters (
+        id TEXT PRIMARY KEY,
+        ledgerId TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        unitLabel TEXT NOT NULL,
+        unitPrice INTEGER NOT NULL,
+        fixedFee INTEGER NOT NULL DEFAULT 0,
+        counterDigits INTEGER NOT NULL DEFAULT 5,
+        hasRedDecimalDigit INTEGER NOT NULL DEFAULT 1,
+        reminderDay INTEGER,
+        reminderTime TEXT,
+        createdBy TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL,
+        deleted INTEGER NOT NULL DEFAULT 0,
+        syncStatus TEXT NOT NULL DEFAULT 'pending'
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meters_ledgerId ON $tableMeters(ledgerId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meters_deleted ON $tableMeters(deleted)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meters_syncStatus ON $tableMeters(syncStatus)');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableMeterReadings (
+        id TEXT PRIMARY KEY,
+        meterId TEXT NOT NULL,
+        ledgerId TEXT NOT NULL,
+        valueTenths INTEGER NOT NULL,
+        photoLocalPath TEXT,
+        thumbPath TEXT,
+        imageUrl TEXT,
+        imageDeleteUrl TEXT,
+        thumbUrl TEXT,
+        takenAt INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'ocr',
+        ocrRaw TEXT,
+        confirmed INTEGER NOT NULL DEFAULT 1,
+        isBaseline INTEGER NOT NULL DEFAULT 0,
+        consumptionTenths INTEGER,
+        amountVnd INTEGER,
+        createdBy TEXT NOT NULL,
+        syncStatus TEXT NOT NULL DEFAULT 'pending',
+        deleted INTEGER NOT NULL DEFAULT 0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_meterId ON $tableMeterReadings(meterId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_meterId_takenAt ON $tableMeterReadings(meterId, takenAt DESC)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_ledgerId ON $tableMeterReadings(ledgerId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_syncStatus ON $tableMeterReadings(syncStatus)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_deleted ON $tableMeterReadings(deleted)');
   }
 
   /// G9 Migration: creates personal ledger and assigns legacy expenses to personal_{uid}
