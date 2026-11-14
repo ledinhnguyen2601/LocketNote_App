@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
+import '../data/parcel_providers.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
@@ -81,6 +82,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pendingOrdersCount = ref.watch(pendingOrdersCountProvider).value ?? 0;
     final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
     // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
     final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
@@ -154,62 +156,134 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GlassCard(
-                        borderRadius: 16,
-                        onTap: () => context.push('/meters'),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          child: Row(
+                GlassCard(
+                  borderRadius: 16,
+                  onTap: () => context.push('/meters'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.speed_rounded,
+                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  Icons.speed_rounded,
-                                  color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                                  size: 22,
+                              Text(
+                                'Quét tính số',
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Quét tính số',
-                                      style: AppTextStyles.bodyMedium.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Điện, nước & hóa đơn',
-                                      style: AppTextStyles.caption.copyWith(
-                                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(height: 2),
+                              Text(
+                                'Điện, nước & hóa đơn',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
                                 ),
-                              ),
-                              Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                size: 14,
-                                color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
                               ),
                             ],
                           ),
                         ),
-                      ),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 14,
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Tile 2: Quét QR hàng (Phase E: P1)
+                GlassCard(
+                  borderRadius: 16,
+                  onTap: () => context.push('/parcel'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.deepOrange.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.qr_code_scanner_rounded,
+                            color: Colors.deepOrange,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    'Quét QR hàng',
+                                    style: AppTextStyles.bodyMedium.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                    ),
+                                  ),
+                                  if (pendingOrdersCount > 0) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange.withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+                                      ),
+                                      child: Text(
+                                        '$pendingOrdersCount đơn đang chờ',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.orange,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                pendingOrdersCount > 0
+                                    ? 'Sẵn sàng đối chiếu khi nhận bưu kiện'
+                                    : 'Kiểm tra bưu kiện & tránh lừa đảo COD',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 14,
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 24),
 

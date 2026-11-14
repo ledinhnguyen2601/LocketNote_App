@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../config/secrets.dart';
 import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
+import '../data/parcel_providers.dart';
 import '../data/settings_store.dart';
 import '../models/app_settings.dart';
 import '../services/auth_service.dart';
@@ -195,6 +196,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       if (confirmed == true && mounted) {
         await ref.read(authServiceProvider).signOut();
+      }
+    }
+  }
+
+  Future<void> _handleWipeParcelData() async {
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Xóa dữ liệu đơn hàng?',
+      message: 'Toàn bộ danh sách đơn hàng đã lưu và ảnh kiện hàng trên máy sẽ bị xóa vĩnh viễn. Hành động này không thể hoàn tác.',
+      confirmText: 'Xóa toàn bộ',
+      cancelText: 'Hủy',
+      isDestructive: true,
+    );
+
+    if (confirmed == true && mounted) {
+      try {
+        await ref.read(parcelRepositoryProvider).wipeAllParcelData();
+        if (mounted) {
+          AppToast.showSuccess(context, 'Đã xóa toàn bộ dữ liệu đơn hàng thành công');
+        }
+      } catch (e) {
+        if (mounted) {
+          AppToast.showError(context, 'Lỗi khi xóa dữ liệu: $e');
+        }
       }
     }
   }
@@ -964,7 +989,64 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
+
+            // Xóa dữ liệu đơn hàng (Phase E: P2 Privacy Data Wipe)
+            GlassCard(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: (isDark ? AppColors.darkDanger : AppColors.lightDanger).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.delete_sweep_rounded,
+                          color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Dữ liệu đơn hàng',
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Đơn hàng & ảnh quét chỉ lưu cục bộ trên máy',
+                              style: AppTextStyles.caption.copyWith(
+                                color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  SecondaryButton(
+                    label: 'Xóa dữ liệu đơn hàng',
+                    icon: const Icon(Icons.delete_forever_rounded, color: Colors.red),
+                    onPressed: _handleWipeParcelData,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
 
             // Sign Out Button (Part 2.12 i)
             SecondaryButton(

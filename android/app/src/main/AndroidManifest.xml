@@ -46,10 +46,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- ML Kit OCR model auto-download -->
+        <!-- ML Kit OCR & Barcode model auto-download -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
+            android:value="ocr,barcode" />
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

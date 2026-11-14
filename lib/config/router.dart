@@ -19,6 +19,9 @@ import '../screens/meter_detail_screen.dart';
 import '../screens/meter_reading_result_screen.dart';
 import '../screens/meter_scan_screen.dart';
 import '../screens/meters_screen.dart';
+import '../screens/parcel_add_screen.dart';
+import '../screens/parcel_screen.dart';
+import '../screens/parcel_verify_screen.dart';
 import '../screens/permissions_screen.dart';
 import '../screens/widget_gallery_screen.dart';
 import '../services/auth_service.dart';
@@ -225,6 +228,30 @@ final routerProvider = Provider<GoRouter>((ref) {
             child: MeterReadingResultScreen(meterId: meterId, readingId: readingId),
           );
         },
+      ),
+      GoRoute(
+        path: '/parcel',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const ParcelScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/parcel/add',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const ParcelAddScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/parcel/verify',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const ParcelVerifyScreen(),
+        ),
       ),
       GoRoute(
         path: '/',

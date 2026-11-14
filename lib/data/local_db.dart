@@ -4,13 +4,14 @@ import 'package:sqflite/sqflite.dart';
 
 class LocalDb {
   static const String _dbName = 'locket_note.db';
-  static const int dbVersion = 4;
+  static const int dbVersion = 5;
 
   static const String tableExpenses = 'expenses';
   static const String tableLedgers = 'ledgers';
   static const String tableActivityLogs = 'activity_logs';
   static const String tableMeters = 'meters';
   static const String tableMeterReadings = 'meter_readings';
+  static const String tableParcelOrders = 'parcel_orders';
 
   static Database? _database;
 
@@ -40,6 +41,9 @@ class LocalDb {
         }
         if (oldVersion < 4) {
           await upgradeToV4(db);
+        }
+        if (oldVersion < 5) {
+          await upgradeToV5(db);
         }
       },
     );
@@ -173,6 +177,31 @@ class LocalDb {
     await db.execute('CREATE INDEX idx_meter_readings_ledgerId ON $tableMeterReadings(ledgerId)');
     await db.execute('CREATE INDEX idx_meter_readings_syncStatus ON $tableMeterReadings(syncStatus)');
     await db.execute('CREATE INDEX idx_meter_readings_deleted ON $tableMeterReadings(deleted)');
+
+    await db.execute('''
+      CREATE TABLE $tableParcelOrders (
+        id TEXT PRIMARY KEY,
+        trackingCode TEXT NOT NULL,
+        carrier TEXT NOT NULL,
+        shopName TEXT,
+        recipientName TEXT,
+        recipientPhone TEXT,
+        recipientAddress TEXT,
+        amountToPay INTEGER NOT NULL DEFAULT 0,
+        paymentType TEXT NOT NULL DEFAULT 'prepaid',
+        orderId TEXT,
+        productNames TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        checkedAt INTEGER,
+        parcelPhotoPath TEXT,
+        resultsJson TEXT,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_parcel_orders_status ON $tableParcelOrders(status)');
+    await db.execute('CREATE INDEX idx_parcel_orders_trackingCode ON $tableParcelOrders(trackingCode)');
+    await db.execute('CREATE INDEX idx_parcel_orders_createdAt ON $tableParcelOrders(createdAt DESC)');
   }
 
   /// Upgrade helper for migrating existing database to v3
@@ -287,6 +316,34 @@ class LocalDb {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_ledgerId ON $tableMeterReadings(ledgerId)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_syncStatus ON $tableMeterReadings(syncStatus)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_meter_readings_deleted ON $tableMeterReadings(deleted)');
+  }
+
+  /// Upgrade helper for migrating existing database to v5 (Phase E: Parcel Orders)
+  static Future<void> upgradeToV5(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableParcelOrders (
+        id TEXT PRIMARY KEY,
+        trackingCode TEXT NOT NULL,
+        carrier TEXT NOT NULL,
+        shopName TEXT,
+        recipientName TEXT,
+        recipientPhone TEXT,
+        recipientAddress TEXT,
+        amountToPay INTEGER NOT NULL DEFAULT 0,
+        paymentType TEXT NOT NULL DEFAULT 'prepaid',
+        orderId TEXT,
+        productNames TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        checkedAt INTEGER,
+        parcelPhotoPath TEXT,
+        resultsJson TEXT,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_parcel_orders_status ON $tableParcelOrders(status)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_parcel_orders_trackingCode ON $tableParcelOrders(trackingCode)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_parcel_orders_createdAt ON $tableParcelOrders(createdAt DESC)');
   }
 
   /// G9 Migration: creates personal ledger and assigns legacy expenses to personal_{uid}
