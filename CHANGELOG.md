@@ -30,3 +30,8 @@ All notable changes to the Locket Note project are documented in this file.
 - Phase D: Meter Scan (quét tính s? di?n nu?c)
 - APK Size: 53.91 MB (56525419 bytes)
 - APK SHA-256: B98925DFB13850B44DDDFA97800BC24FA29DF35FC03A57CB676B13A91A5C1123
+
+## [1.4.0+7] - 2026-11-15
+- Phase E: Parcel check, local OCR & barcode verification
+- APK Size: 68.69 MB (72023436 bytes)
+- APK SHA-256: E3A5CFF976F7C7F1BCDB1AE3F7730F8E3FA60E9C96CF754008FDEAFB70CED64C
