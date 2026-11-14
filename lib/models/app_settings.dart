@@ -69,6 +69,9 @@ class AppSettings {
   final String? lastBudgetAlertMonth; // e.g. "2026-11"
   final String? lastSyncFailureAlertDate; // e.g. "2026-11-13"
 
+  // Phase C G11 optional switch (default OFF)
+  final bool groupDeleteAlertEnabled;
+
   const AppSettings({
     this.themeMode = 'system',
     this.monthlyBudgetVnd = 10000000, // 10 million VND default
@@ -86,6 +89,7 @@ class AppSettings {
     this.lastBudgetAlertThreshold = 0,
     this.lastBudgetAlertMonth,
     this.lastSyncFailureAlertDate,
+    this.groupDeleteAlertEnabled = false,
   });
 
   AppSettings copyWith({
@@ -105,6 +109,7 @@ class AppSettings {
     int? lastBudgetAlertThreshold,
     String? lastBudgetAlertMonth,
     String? lastSyncFailureAlertDate,
+    bool? groupDeleteAlertEnabled,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -123,6 +128,7 @@ class AppSettings {
       lastBudgetAlertThreshold: lastBudgetAlertThreshold ?? this.lastBudgetAlertThreshold,
       lastBudgetAlertMonth: lastBudgetAlertMonth ?? this.lastBudgetAlertMonth,
       lastSyncFailureAlertDate: lastSyncFailureAlertDate ?? this.lastSyncFailureAlertDate,
+      groupDeleteAlertEnabled: groupDeleteAlertEnabled ?? this.groupDeleteAlertEnabled,
     );
   }
 }

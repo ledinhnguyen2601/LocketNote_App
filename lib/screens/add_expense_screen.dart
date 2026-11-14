@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../config/constants.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
+import '../data/local_db.dart';
 import '../data/settings_store.dart';
+import '../models/activity_log.dart';
 import '../models/expense.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
@@ -171,6 +174,11 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       }
 
       final user = ref.read(authStateProvider).value;
+      final activeLedgerId = ref.read(activeLedgerIdProvider);
+      final effectiveLedgerId = activeLedgerId.isNotEmpty
+          ? activeLedgerId
+          : (user != null ? 'personal_${user.uid}' : null);
+
       final expense = Expense.create(
         ownerUid: user?.uid,
         title: title,
@@ -183,11 +191,31 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
         address: _addressController.text.trim().isNotEmpty ? _addressController.text.trim() : null,
         localImagePath: localPhotoPath,
         localThumbPath: localThumbPath,
+        ledgerId: effectiveLedgerId,
+        createdBy: user?.uid,
+        createdByName: user?.displayName ?? 'Tôi',
       );
 
       // Save to local SQLite database (Source of Truth - 3.1 & 3.4)
       final repo = ref.read(expenseRepositoryProvider);
       await repo.insert(expense);
+
+      // Append-only activity log for shared ledger (G4)
+      if (effectiveLedgerId != null && !effectiveLedgerId.startsWith('personal_')) {
+        try {
+          final log = ActivityLog.create(
+            ledgerId: effectiveLedgerId,
+            actorUid: user?.uid ?? '',
+            actorName: user?.displayName ?? 'Tôi',
+            action: 'expense_add',
+            expenseId: expense.id,
+            title: expense.title,
+            amountVnd: expense.amountVnd,
+          );
+          final db = await LocalDb.database;
+          await db.insert(LocalDb.tableActivityLogs, log.toMap());
+        } catch (_) {}
+      }
 
       // Task B3 N1 & N2: Cancel today's reminder & evaluate budget threshold
       final now = DateTime.now();

@@ -17,6 +17,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glass_text_field.dart';
+import '../widgets/ledger_switcher_chip.dart';
 import '../widgets/month_picker.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/section_header.dart';
@@ -221,8 +222,13 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const LedgerSwitcherChip(),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,8 +258,10 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                       ),
                     ],
                   ),
-                ),
+                ],
               ),
+            ),
+          ),
 
               // Glass summary card "Chi tiêu tháng MM" with budget progress
               SliverToBoxAdapter(
@@ -432,6 +440,8 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                                 localThumbPath: exp.localThumbPath,
                                 imageUrl: exp.imageUrl,
                                 syncState: SyncBadgeState.fromString(exp.syncStatus),
+                                creatorName: exp.createdByName,
+                                hasDeleteRequest: exp.hasDeleteRequest,
                                 onTap: () async {
                                   await context.push('/expense/${exp.id}');
                                   _loadInitialData();

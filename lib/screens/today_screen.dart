@@ -15,6 +15,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/gradient_background.dart';
+import '../widgets/ledger_switcher_chip.dart';
 import '../widgets/sync_badge.dart';
 
 class TodayScreen extends ConsumerStatefulWidget {
@@ -95,6 +96,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               key: const PageStorageKey('today_screen_list'),
               padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
               children: [
+                // Ledger Switcher
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: LedgerSwitcherChip(),
+                ),
+                const SizedBox(height: 12),
+
                 // Header
                 Text(
                   'Hôm nay, $todayFormatted',
@@ -164,6 +172,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       localThumbPath: exp.localThumbPath,
                       imageUrl: exp.imageUrl,
                       syncState: SyncBadgeState.fromString(exp.syncStatus),
+                      creatorName: exp.createdByName,
+                      hasDeleteRequest: exp.hasDeleteRequest,
                       onTap: () async {
                         await context.push('/expense/${exp.id}');
                         _loadTodayExpenses();

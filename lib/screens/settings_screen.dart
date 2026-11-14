@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../config/secrets.dart';
@@ -466,6 +467,94 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 20),
 
+            // Sổ chi tiêu của tôi (Phase C: G1, G3, G8)
+            Builder(
+              builder: (ctx) {
+                final activeLedger = ref.watch(activeLedgerProvider).value;
+                final pendingDeleteCount = ref.watch(activePendingDeleteRequestsCountProvider).value ?? 0;
+                final ledgerName = activeLedger?.name.isNotEmpty == true
+                    ? activeLedger!.name
+                    : 'Sổ cá nhân';
+                final isShared = activeLedger?.isShared ?? false;
+
+                return GlassCard(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(20),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => context.push('/ledgers'),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: (isDark ? AppColors.darkAccent : AppColors.lightAccent)
+                                .withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            isShared ? Icons.groups_rounded : Icons.person_rounded,
+                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    'Sổ chi tiêu của tôi',
+                                    style: AppTextStyles.body.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                    ),
+                                  ),
+                                  if (pendingDeleteCount > 0) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '$pendingDeleteCount yêu cầu xóa',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$ledgerName · Bấm để đổi hoặc quản lý sổ',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+
             // Monthly Budget (Part 2.12 i)
             GlassCard(
               borderRadius: 24,
@@ -828,6 +917,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           if (val) {
                             NotificationService.instance.scheduleMonthEndReminder();
                           }
+                        },
+                      ),
+                    ),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Cảnh báo yêu cầu xóa sổ nhóm',
+                          style: AppTextStyles.body.copyWith(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Kiểm tra định kỳ 30 phút khi là trưởng sổ và báo khi có yêu cầu xóa mới. (Lưu ý: ColorOS/Oppo và chế độ tiết kiệm pin có thể trì hoãn tác vụ ngầm khi tắt màn hình).',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ),
+                        value: settings.groupDeleteAlertEnabled,
+                        onChanged: (val) {
+                          ref.read(settingsProvider.notifier).setGroupDeleteAlertEnabled(val);
                         },
                       ),
                     ),

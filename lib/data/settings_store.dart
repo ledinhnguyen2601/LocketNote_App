@@ -21,6 +21,7 @@ class SettingsStore extends Notifier<AppSettings> {
   static const String _keyLastBudgetAlertThreshold = 'app_last_budget_alert_threshold';
   static const String _keyLastBudgetAlertMonth = 'app_last_budget_alert_month';
   static const String _keyLastSyncFailureAlertDate = 'app_last_sync_failure_alert_date';
+  static const String _keyGroupDeleteAlertEnabled = 'app_group_delete_alert_enabled';
 
   @override
   AppSettings build() {
@@ -60,6 +61,7 @@ class SettingsStore extends Notifier<AppSettings> {
       final lastBudgetAlertThreshold = prefs.getInt(_keyLastBudgetAlertThreshold) ?? 0;
       final lastBudgetAlertMonth = prefs.getString(_keyLastBudgetAlertMonth);
       final lastSyncFailureAlertDate = prefs.getString(_keyLastSyncFailureAlertDate);
+      final groupDeleteAlertEnabled = prefs.getBool(_keyGroupDeleteAlertEnabled) ?? false;
 
       state = AppSettings(
         themeMode: themeMode,
@@ -78,6 +80,7 @@ class SettingsStore extends Notifier<AppSettings> {
         lastBudgetAlertThreshold: lastBudgetAlertThreshold,
         lastBudgetAlertMonth: lastBudgetAlertMonth,
         lastSyncFailureAlertDate: lastSyncFailureAlertDate,
+        groupDeleteAlertEnabled: groupDeleteAlertEnabled,
       );
     } catch (_) {}
   }
@@ -154,6 +157,12 @@ class SettingsStore extends Notifier<AppSettings> {
     state = state.copyWith(monthEndReminderEnabled: enabled);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyMonthEndReminderEnabled, enabled);
+  }
+
+  Future<void> setGroupDeleteAlertEnabled(bool enabled) async {
+    state = state.copyWith(groupDeleteAlertEnabled: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyGroupDeleteAlertEnabled, enabled);
   }
 
   Future<void> setLastBudgetAlert(int threshold, String month) async {

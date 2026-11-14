@@ -1,5 +1,81 @@
 import 'package:uuid/uuid.dart';
 
+DateTime _parseDateTime(dynamic val) {
+  if (val == null) return DateTime.now().toUtc();
+  if (val is DateTime) return val.toUtc();
+  if (val is int) return DateTime.fromMillisecondsSinceEpoch(val, isUtc: true);
+  if (val is String) return DateTime.tryParse(val)?.toUtc() ?? DateTime.now().toUtc();
+  try {
+    return (val as dynamic).toDate().toUtc() as DateTime;
+  } catch (_) {
+    return DateTime.now().toUtc();
+  }
+}
+
+class DeleteRequest {
+  final String byUid;
+  final String byName;
+  final DateTime at;
+
+  const DeleteRequest({
+    required this.byUid,
+    required this.byName,
+    required this.at,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'byUid': byUid,
+      'byName': byName,
+      'at': at.millisecondsSinceEpoch,
+    };
+  }
+
+  factory DeleteRequest.fromMap(Map<String, dynamic> map) {
+    return DeleteRequest(
+      byUid: (map['byUid'] as String?) ?? '',
+      byName: (map['byName'] as String?) ?? '',
+      at: _parseDateTime(map['at']),
+    );
+  }
+
+  Map<String, dynamic> toFirestoreMap() {
+    return {
+      'byUid': byUid,
+      'byName': byName,
+      'at': at.millisecondsSinceEpoch,
+    };
+  }
+
+  factory DeleteRequest.fromFirestoreMap(Map<String, dynamic> map) {
+    return DeleteRequest.fromMap(map);
+  }
+
+  DeleteRequest copyWith({
+    String? byUid,
+    String? byName,
+    DateTime? at,
+  }) {
+    return DeleteRequest(
+      byUid: byUid ?? this.byUid,
+      byName: byName ?? this.byName,
+      at: at ?? this.at,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DeleteRequest &&
+          runtimeType == other.runtimeType &&
+          byUid == other.byUid &&
+          byName == other.byName &&
+          at.millisecondsSinceEpoch == other.at.millisecondsSinceEpoch;
+
+  @override
+  int get hashCode => byUid.hashCode ^ byName.hashCode ^ at.millisecondsSinceEpoch.hashCode;
+}
+
 class Expense {
   final String id;
   final String? ownerUid;
@@ -23,6 +99,13 @@ class Expense {
   final int createdAt; // UTC ms
   final int updatedAt; // UTC ms
 
+  // Phase C Group Expense Extensions (G6 & G9)
+  final String? ledgerId;
+  final String? createdBy;
+  final String? createdByName;
+  final String? updatedBy;
+  final DeleteRequest? deleteRequest;
+
   const Expense({
     required this.id,
     this.ownerUid,
@@ -45,7 +128,14 @@ class Expense {
     this.deleted = false,
     required this.createdAt,
     required this.updatedAt,
+    this.ledgerId,
+    this.createdBy,
+    this.createdByName,
+    this.updatedBy,
+    this.deleteRequest,
   });
+
+  bool get hasDeleteRequest => deleteRequest != null;
 
   /// Factory to create a new expense with a generated UUID v4 and UTC timestamps.
   factory Expense.create({
@@ -60,6 +150,11 @@ class Expense {
     String? address,
     String? localImagePath,
     String? localThumbPath,
+    String? ledgerId,
+    String? createdBy,
+    String? createdByName,
+    String? updatedBy,
+    DeleteRequest? deleteRequest,
   }) {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     return Expense(
@@ -80,6 +175,11 @@ class Expense {
       deleted: false,
       createdAt: now,
       updatedAt: now,
+      ledgerId: ledgerId,
+      createdBy: createdBy,
+      createdByName: createdByName,
+      updatedBy: updatedBy,
+      deleteRequest: deleteRequest,
     );
   }
 
@@ -106,6 +206,12 @@ class Expense {
     bool? deleted,
     int? createdAt,
     int? updatedAt,
+    String? ledgerId,
+    String? createdBy,
+    String? createdByName,
+    String? updatedBy,
+    DeleteRequest? deleteRequest,
+    bool clearDeleteRequest = false,
   }) {
     return Expense(
       id: id ?? this.id,
@@ -129,6 +235,11 @@ class Expense {
       deleted: deleted ?? this.deleted,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      ledgerId: ledgerId ?? this.ledgerId,
+      createdBy: createdBy ?? this.createdBy,
+      createdByName: createdByName ?? this.createdByName,
+      updatedBy: updatedBy ?? this.updatedBy,
+      deleteRequest: clearDeleteRequest ? null : (deleteRequest ?? this.deleteRequest),
     );
   }
 
@@ -155,10 +266,31 @@ class Expense {
       'deleted': deleted ? 1 : 0,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
+      'ledgerId': ledgerId,
+      'createdBy': createdBy,
+      'createdByName': createdByName,
+      'updatedBy': updatedBy,
+      'deleteRequestByUid': deleteRequest?.byUid,
+      'deleteRequestByName': deleteRequest?.byName,
+      'deleteRequestAt': deleteRequest?.at.millisecondsSinceEpoch,
     };
   }
 
   factory Expense.fromMap(Map<String, dynamic> map) {
+    DeleteRequest? delReq;
+    if (map['deleteRequestByUid'] != null && (map['deleteRequestByUid'] as String).isNotEmpty) {
+      delReq = DeleteRequest(
+        byUid: map['deleteRequestByUid'] as String,
+        byName: (map['deleteRequestByName'] as String?) ?? '',
+        at: DateTime.fromMillisecondsSinceEpoch(
+          (map['deleteRequestAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+          isUtc: true,
+        ),
+      );
+    } else if (map['deleteRequest'] != null && map['deleteRequest'] is Map) {
+      delReq = DeleteRequest.fromMap(Map<String, dynamic>.from(map['deleteRequest'] as Map));
+    }
+
     return Expense(
       id: map['id'] as String,
       ownerUid: map['ownerUid'] as String?,
@@ -181,6 +313,11 @@ class Expense {
       deleted: map['deleted'] == 1 || map['deleted'] == true,
       createdAt: (map['createdAt'] as num).toInt(),
       updatedAt: (map['updatedAt'] as num).toInt(),
+      ledgerId: map['ledgerId'] as String?,
+      createdBy: map['createdBy'] as String?,
+      createdByName: map['createdByName'] as String?,
+      updatedBy: map['updatedBy'] as String?,
+      deleteRequest: delReq,
     );
   }
 
@@ -204,10 +341,22 @@ class Expense {
       'deleted': deleted,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
+      'ledgerId': ledgerId,
+      'createdBy': createdBy,
+      'createdByName': createdByName,
+      'updatedBy': updatedBy,
+      'deleteRequest': deleteRequest?.toFirestoreMap(),
     };
   }
 
   factory Expense.fromFirestoreMap(Map<String, dynamic> map, String docId) {
+    DeleteRequest? delReq;
+    if (map['deleteRequest'] != null && map['deleteRequest'] is Map) {
+      delReq = DeleteRequest.fromFirestoreMap(
+        Map<String, dynamic>.from(map['deleteRequest'] as Map),
+      );
+    }
+
     return Expense(
       id: docId,
       ownerUid: map['ownerUid'] as String?,
@@ -228,6 +377,11 @@ class Expense {
       deleted: map['deleted'] == true,
       createdAt: (map['createdAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
       updatedAt: (map['updatedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+      ledgerId: map['ledgerId'] as String?,
+      createdBy: map['createdBy'] as String?,
+      createdByName: map['createdByName'] as String?,
+      updatedBy: map['updatedBy'] as String?,
+      deleteRequest: delReq,
     );
   }
 }

@@ -7,10 +7,12 @@ import '../models/expense.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../utils/date_format.dart';
+import 'expense_providers.dart';
 import 'local_db.dart';
 
 class ExpenseRepository {
   final String? _defaultUid;
+  final String? _activeLedgerId;
 
   static final StreamController<void> _changesController = StreamController<void>.broadcast();
 
@@ -24,16 +26,44 @@ class ExpenseRepository {
     }
   }
 
-  ExpenseRepository({String? uid}) : _defaultUid = uid;
+  ExpenseRepository({String? uid, String? ledgerId})
+      : _defaultUid = uid,
+        _activeLedgerId = ledgerId;
 
   Future<Database> get _db async => await LocalDb.database;
+
+  void _applyLedgerOrOwnerFilter({
+    required StringBuffer whereClause,
+    required List<dynamic> whereArgs,
+    String? uid,
+  }) {
+    final targetLedgerId = _activeLedgerId;
+    final targetUid = uid ?? _defaultUid;
+
+    if (targetLedgerId != null && targetLedgerId.isNotEmpty) {
+      if (targetUid != null && targetLedgerId == 'personal_$targetUid') {
+        whereClause.write(
+            ' AND (ledgerId = ? OR ((ledgerId IS NULL OR ledgerId = "") AND (ownerUid = ? OR ownerUid IS NULL)))');
+        whereArgs.addAll([targetLedgerId, targetUid]);
+      } else {
+        whereClause.write(' AND ledgerId = ?');
+        whereArgs.add(targetLedgerId);
+      }
+    } else if (targetUid != null) {
+      whereClause.write(' AND ownerUid = ?');
+      whereArgs.add(targetUid);
+    }
+  }
 
   /// Inserts a new expense record locally with syncStatus = 'pending'.
   Future<void> insert(Expense expense) async {
     final db = await _db;
-    final toInsert = (expense.ownerUid == null && _defaultUid != null)
-        ? expense.copyWith(ownerUid: _defaultUid)
-        : expense;
+    final effectiveLedgerId = expense.ledgerId ?? _activeLedgerId;
+    final toInsert = expense.copyWith(
+      ownerUid: expense.ownerUid ?? _defaultUid,
+      ledgerId: effectiveLedgerId,
+      createdBy: expense.createdBy ?? _defaultUid,
+    );
 
     await db.insert(
       LocalDb.tableExpenses,
@@ -113,30 +143,30 @@ class ExpenseRepository {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
-    final targetUid = uid ?? _defaultUid;
 
-    String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
+    final whereClause = StringBuffer('deleted = 0 AND takenAt >= ? AND takenAt <= ?');
     final List<dynamic> whereArgs = [startUtc, endUtc];
 
-    if (targetUid != null) {
-      whereClause += ' AND ownerUid = ?';
-      whereArgs.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: whereArgs,
+      uid: uid,
+    );
 
     if (category != null && category.isNotEmpty && category != 'Tất cả') {
-      whereClause += ' AND category = ?';
+      whereClause.write(' AND category = ?');
       whereArgs.add(category);
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      whereClause += ' AND (title LIKE ? OR note LIKE ? OR address LIKE ?)';
+      whereClause.write(' AND (title LIKE ? OR note LIKE ? OR address LIKE ?)');
       final query = '%${searchQuery.trim()}%';
       whereArgs.addAll([query, query, query]);
     }
 
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: whereClause,
+      where: whereClause.toString(),
       whereArgs: whereArgs,
       orderBy: 'takenAt DESC',
       limit: limit,
@@ -151,19 +181,19 @@ class ExpenseRepository {
     final db = await _db;
     final startToday = AppDateFormat.startOfTodayUtc();
     final endToday = AppDateFormat.endOfTodayUtc();
-    final targetUid = uid ?? _defaultUid;
 
-    String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
+    final whereClause = StringBuffer('deleted = 0 AND takenAt >= ? AND takenAt <= ?');
     final List<dynamic> whereArgs = [startToday, endToday];
 
-    if (targetUid != null) {
-      whereClause += ' AND ownerUid = ?';
-      whereArgs.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: whereArgs,
+      uid: uid,
+    );
 
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: whereClause,
+      where: whereClause.toString(),
       whereArgs: whereArgs,
       orderBy: 'takenAt DESC',
     );
@@ -333,19 +363,21 @@ class ExpenseRepository {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
-    final targetUid = uid ?? _defaultUid;
 
-    String sql = '''
-      SELECT SUM(amountVnd) as total
-      FROM ${LocalDb.tableExpenses}
-      WHERE deleted = 0 AND takenAt >= ? AND takenAt <= ?
-    ''';
+    final whereClause = StringBuffer('deleted = 0 AND takenAt >= ? AND takenAt <= ?');
     final List<dynamic> args = [startUtc, endUtc];
 
-    if (targetUid != null) {
-      sql += ' AND ownerUid = ?';
-      args.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: args,
+      uid: uid,
+    );
+
+    final sql = '''
+      SELECT SUM(amountVnd) as total
+      FROM ${LocalDb.tableExpenses}
+      WHERE ${whereClause.toString()}
+    ''';
 
     final result = await db.rawQuery(sql, args);
     return (result.first['total'] as num?)?.toInt() ?? 0;
@@ -370,21 +402,22 @@ class ExpenseRepository {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
-    final targetUid = uid ?? _defaultUid;
 
-    String sql = '''
-      SELECT category, SUM(amountVnd) as total
-      FROM ${LocalDb.tableExpenses}
-      WHERE deleted = 0 AND takenAt >= ? AND takenAt <= ?
-    ''';
+    final whereClause = StringBuffer('deleted = 0 AND takenAt >= ? AND takenAt <= ?');
     final List<dynamic> args = [startUtc, endUtc];
 
-    if (targetUid != null) {
-      sql += ' AND ownerUid = ?';
-      args.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: args,
+      uid: uid,
+    );
 
-    sql += ' GROUP BY category ORDER BY total DESC';
+    final sql = '''
+      SELECT category, SUM(amountVnd) as total
+      FROM ${LocalDb.tableExpenses}
+      WHERE ${whereClause.toString()}
+      GROUP BY category ORDER BY total DESC
+    ''';
 
     final results = await db.rawQuery(sql, args);
 
@@ -398,23 +431,28 @@ class ExpenseRepository {
   }
 
   /// Top expenses for a given month (default limit 3).
-  Future<List<Expense>> getTopExpensesForMonth(int year, int month, {String? uid, int limit = 3}) async {
+  Future<List<Expense>> getTopExpensesForMonth(
+    int year,
+    int month, {
+    String? uid,
+    int limit = 3,
+  }) async {
     final db = await _db;
     final startUtc = AppDateFormat.startOfMonthUtc(year, month);
     final endUtc = AppDateFormat.endOfMonthUtc(year, month);
-    final targetUid = uid ?? _defaultUid;
 
-    String whereClause = 'deleted = 0 AND takenAt >= ? AND takenAt <= ?';
+    final whereClause = StringBuffer('deleted = 0 AND takenAt >= ? AND takenAt <= ?');
     final List<dynamic> whereArgs = [startUtc, endUtc];
 
-    if (targetUid != null) {
-      whereClause += ' AND ownerUid = ?';
-      whereArgs.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: whereArgs,
+      uid: uid,
+    );
 
     final results = await db.query(
       LocalDb.tableExpenses,
-      where: whereClause,
+      where: whereClause.toString(),
       whereArgs: whereArgs,
       orderBy: 'amountVnd DESC',
       limit: limit,
@@ -463,22 +501,116 @@ class ExpenseRepository {
   /// Counts all non-deleted expenses in the local database.
   Future<int> getTotalCount({String? uid}) async {
     final db = await _db;
-    final targetUid = uid ?? _defaultUid;
-
-    String sql = '''
-      SELECT COUNT(*) as count
-      FROM ${LocalDb.tableExpenses}
-      WHERE deleted = 0
-    ''';
+    final whereClause = StringBuffer('deleted = 0');
     final List<dynamic> args = [];
 
-    if (targetUid != null) {
-      sql += ' AND ownerUid = ?';
-      args.add(targetUid);
-    }
+    _applyLedgerOrOwnerFilter(
+      whereClause: whereClause,
+      whereArgs: args,
+      uid: uid,
+    );
+
+    final sql = '''
+      SELECT COUNT(*) as count
+      FROM ${LocalDb.tableExpenses}
+      WHERE ${whereClause.toString()}
+    ''';
 
     final result = await db.rawQuery(sql, args.isNotEmpty ? args : null);
     return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Counts pending delete requests for the specified ledger (G3).
+  Future<int> getPendingDeleteRequestsCount(String ledgerId) async {
+    final db = await _db;
+    final result = await db.rawQuery('''
+      SELECT COUNT(*) as count
+      FROM ${LocalDb.tableExpenses}
+      WHERE deleted = 0 
+        AND ledgerId = ? 
+        AND deleteRequestByUid IS NOT NULL 
+        AND deleteRequestByUid != ''
+    ''', [ledgerId]);
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Sets a deleteRequest on an expense and marks it pending for cloud sync (G2, G3).
+  Future<void> setDeleteRequest(String id, DeleteRequest deleteRequest) async {
+    final db = await _db;
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await db.update(
+      LocalDb.tableExpenses,
+      {
+        'deleteRequestByUid': deleteRequest.byUid,
+        'deleteRequestByName': deleteRequest.byName,
+        'deleteRequestAt': deleteRequest.at.millisecondsSinceEpoch,
+        'syncStatus': 'pending',
+        'updatedAt': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyChanged();
+  }
+
+  /// Clears the deleteRequest from an expense (e.g. owner rejection or requester cancellation) (G3).
+  Future<void> clearDeleteRequest(String id) async {
+    final db = await _db;
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await db.update(
+      LocalDb.tableExpenses,
+      {
+        'deleteRequestByUid': null,
+        'deleteRequestByName': null,
+        'deleteRequestAt': null,
+        'syncStatus': 'pending',
+        'updatedAt': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyChanged();
+  }
+
+  /// Runs Phase C database migration for the user (G9).
+  Future<void> migrateToPhaseC(String uid, {String? displayName}) async {
+    final db = await _db;
+    await LocalDb.migrateToPhaseC(db, uid, displayName ?? 'Tôi');
+    notifyChanged();
+  }
+
+  /// Member spending breakdown for a given month in a shared ledger (G8).
+  Future<Map<String, int>> getMemberTotalsForMonth(
+    int year,
+    int month, {
+    String? ledgerId,
+  }) async {
+    final db = await _db;
+    final startUtc = AppDateFormat.startOfMonthUtc(year, month);
+    final endUtc = AppDateFormat.endOfMonthUtc(year, month);
+    final targetLedgerId = ledgerId ?? _activeLedgerId;
+
+    if (targetLedgerId == null || targetLedgerId.isEmpty) return {};
+
+    final results = await db.rawQuery('''
+      SELECT createdBy, createdByName, SUM(amountVnd) as total
+      FROM ${LocalDb.tableExpenses}
+      WHERE deleted = 0 
+        AND takenAt >= ? 
+        AND takenAt <= ?
+        AND ledgerId = ?
+      GROUP BY createdBy
+      ORDER BY total DESC
+    ''', [startUtc, endUtc, targetLedgerId]);
+
+    final Map<String, int> map = {};
+    for (final row in results) {
+      final key = (row['createdByName'] as String?)?.trim().isNotEmpty == true
+          ? (row['createdByName'] as String).trim()
+          : ((row['createdBy'] as String?) ?? 'Thành viên');
+      map[key] = (row['total'] as num?)?.toInt() ?? 0;
+    }
+    return map;
   }
 
   /// Fetches all expenses currently in 'failed' or 'pending' state.
@@ -539,5 +671,11 @@ class ExpenseRepository {
 
 final expenseRepositoryProvider = Provider<ExpenseRepository>((ref) {
   final user = ref.watch(authStateProvider).value;
-  return ExpenseRepository(uid: user?.uid);
+  final activeId = ref.watch(activeLedgerIdProvider);
+  return ExpenseRepository(
+    uid: user?.uid,
+    ledgerId: activeId.isNotEmpty
+        ? activeId
+        : (user != null ? 'personal_${user.uid}' : null),
+  );
 });

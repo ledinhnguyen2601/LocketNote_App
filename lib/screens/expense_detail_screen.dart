@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
+import '../data/local_db.dart';
+import '../models/activity_log.dart';
 import '../models/expense.dart';
+import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
@@ -84,6 +88,144 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
         AppToast.showSuccess(context, 'Đã xóa khoản chi');
         context.pop();
       }
+    }
+  }
+
+  Future<void> _handleRequestDelete() async {
+    if (_expense == null) return;
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Yêu cầu xóa khoản chi',
+      message: 'Gửi yêu cầu xóa khoản chi này đến trưởng sổ để duyệt?',
+      confirmText: 'Gửi yêu cầu',
+      isDestructive: true,
+    );
+
+    if (confirmed == true && mounted) {
+      final req = DeleteRequest(
+        byUid: user.uid,
+        byName: user.displayName ?? 'Thành viên',
+        at: DateTime.now().toUtc(),
+      );
+      await _repo.setDeleteRequest(_expense!.id, req);
+
+      if (_expense!.ledgerId != null && !_expense!.ledgerId!.startsWith('personal_')) {
+        try {
+          final log = ActivityLog.create(
+            ledgerId: _expense!.ledgerId!,
+            actorUid: user.uid,
+            actorName: user.displayName ?? 'Thành viên',
+            action: 'delete_request',
+            expenseId: _expense!.id,
+            title: _expense!.title,
+            amountVnd: _expense!.amountVnd,
+          );
+          final db = await LocalDb.database;
+          await db.insert(LocalDb.tableActivityLogs, log.toMap());
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        AppToast.showSuccess(context, 'Đã gửi yêu cầu xóa tới trưởng sổ');
+        _loadExpense();
+      }
+    }
+  }
+
+  Future<void> _handleCancelDeleteRequest() async {
+    if (_expense == null) return;
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+
+    await _repo.clearDeleteRequest(_expense!.id);
+
+    if (_expense!.ledgerId != null && !_expense!.ledgerId!.startsWith('personal_')) {
+      try {
+        final log = ActivityLog.create(
+          ledgerId: _expense!.ledgerId!,
+          actorUid: user.uid,
+          actorName: user.displayName ?? 'Thành viên',
+          action: 'delete_request_cancel',
+          expenseId: _expense!.id,
+          title: _expense!.title,
+          amountVnd: _expense!.amountVnd,
+        );
+        final db = await LocalDb.database;
+        await db.insert(LocalDb.tableActivityLogs, log.toMap());
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      AppToast.show(context, message: 'Đã hủy yêu cầu xóa');
+      _loadExpense();
+    }
+  }
+
+  Future<void> _handleOwnerApproveDelete() async {
+    if (_expense == null) return;
+    final user = ref.read(authStateProvider).value;
+
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Xóa hẳn khoản chi',
+      message: 'Duyệt yêu cầu xóa và xóa vĩnh viễn khoản chi này khỏi sổ?',
+      confirmText: 'Xóa hẳn',
+      isDestructive: true,
+    );
+
+    if (confirmed == true && mounted) {
+      if (_expense!.ledgerId != null && !_expense!.ledgerId!.startsWith('personal_')) {
+        try {
+          final log = ActivityLog.create(
+            ledgerId: _expense!.ledgerId!,
+            actorUid: user?.uid ?? '',
+            actorName: user?.displayName ?? 'Trưởng sổ',
+            action: 'delete_approve',
+            expenseId: _expense!.id,
+            title: _expense!.title,
+            amountVnd: _expense!.amountVnd,
+          );
+          final db = await LocalDb.database;
+          await db.insert(LocalDb.tableActivityLogs, log.toMap());
+        } catch (_) {}
+      }
+
+      await _repo.softDelete(_expense!.id);
+      if (mounted) {
+        AppToast.showSuccess(context, 'Đã duyệt xóa khoản chi');
+        context.pop();
+      }
+    }
+  }
+
+  Future<void> _handleOwnerRejectDelete() async {
+    if (_expense == null) return;
+    final user = ref.read(authStateProvider).value;
+
+    await _repo.clearDeleteRequest(_expense!.id);
+
+    if (_expense!.ledgerId != null && !_expense!.ledgerId!.startsWith('personal_')) {
+      try {
+        final log = ActivityLog.create(
+          ledgerId: _expense!.ledgerId!,
+          actorUid: user?.uid ?? '',
+          actorName: user?.displayName ?? 'Trưởng sổ',
+          action: 'delete_reject',
+          expenseId: _expense!.id,
+          title: _expense!.title,
+          amountVnd: _expense!.amountVnd,
+        );
+        final db = await LocalDb.database;
+        await db.insert(LocalDb.tableActivityLogs, log.toMap());
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      AppToast.show(context, message: 'Đã giữ lại khoản chi');
+      _loadExpense();
     }
   }
 
@@ -268,16 +410,69 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                           return;
                         }
 
+                        final Map<String, dynamic> beforeDiff = {};
+                        final Map<String, dynamic> afterDiff = {};
+                        if (_expense!.title != title) {
+                          beforeDiff['title'] = _expense!.title;
+                          afterDiff['title'] = title;
+                        }
+                        if (_expense!.amountVnd != currentAmount) {
+                          beforeDiff['amountVnd'] = _expense!.amountVnd;
+                          afterDiff['amountVnd'] = currentAmount;
+                        }
+                        if (_expense!.category != selectedCategory) {
+                          beforeDiff['category'] = _expense!.category;
+                          afterDiff['category'] = selectedCategory;
+                        }
+                        final newAddress = addressController.text.trim().isEmpty ? null : addressController.text.trim();
+                        if (_expense!.address != newAddress) {
+                          beforeDiff['address'] = _expense!.address;
+                          afterDiff['address'] = newAddress;
+                        }
+                        final newNote = noteController.text.trim().isEmpty ? null : noteController.text.trim();
+                        if (_expense!.note != newNote) {
+                          beforeDiff['note'] = _expense!.note;
+                          afterDiff['note'] = newNote;
+                        }
+                        final newTakenAt = selectedDateTime.toUtc().millisecondsSinceEpoch;
+                        if (_expense!.takenAt != newTakenAt) {
+                          beforeDiff['takenAt'] = _expense!.takenAt;
+                          afterDiff['takenAt'] = newTakenAt;
+                        }
+
+                        final user = ref.read(authStateProvider).value;
                         final updated = _expense!.copyWith(
                           title: title,
                           amountVnd: currentAmount,
                           category: selectedCategory,
-                          address: addressController.text.trim().isEmpty ? null : addressController.text.trim(),
-                          note: noteController.text.trim().isEmpty ? null : noteController.text.trim(),
-                          takenAt: selectedDateTime.toUtc().millisecondsSinceEpoch,
+                          address: newAddress,
+                          note: newNote,
+                          takenAt: newTakenAt,
+                          updatedBy: user?.uid,
                         );
 
                         await _repo.update(updated);
+
+                        if (_expense!.ledgerId != null &&
+                            !_expense!.ledgerId!.startsWith('personal_') &&
+                            beforeDiff.isNotEmpty) {
+                          try {
+                            final log = ActivityLog.create(
+                              ledgerId: _expense!.ledgerId!,
+                              actorUid: user?.uid ?? '',
+                              actorName: user?.displayName ?? 'Thành viên',
+                              action: 'expense_edit',
+                              expenseId: _expense!.id,
+                              title: updated.title,
+                              amountVnd: updated.amountVnd,
+                              before: beforeDiff,
+                              after: afterDiff,
+                            );
+                            final db = await LocalDb.database;
+                            await db.insert(LocalDb.tableActivityLogs, log.toMap());
+                          } catch (_) {}
+                        }
+
                         if (ctx.mounted) Navigator.of(ctx).pop();
                         if (mounted) {
                           AppToast.showSuccess(context, 'Đã cập nhật khoản chi');
@@ -346,6 +541,20 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
 
     final exp = _expense!;
     final dateFormatted = AppDateFormat.formatDateTime(exp.takenAt);
+
+    final user = ref.watch(authStateProvider).value;
+    final activeLedger = ref.watch(activeLedgerProvider).value;
+
+    final isPersonal = exp.ledgerId == null ||
+        exp.ledgerId!.startsWith('personal_') ||
+        (activeLedger?.isPersonal ?? false);
+    final isOwner = isPersonal ||
+        (user != null && (activeLedger?.isOwner(user.uid) ?? false)) ||
+        (exp.ownerUid == user?.uid);
+    final isCreator = user != null &&
+        (exp.createdBy == user.uid || (exp.createdBy == null && isOwner));
+    final canEdit = isPersonal || isOwner || isCreator;
+
     ImageProvider? imageProvider;
     if (exp.localImagePath != null && File(exp.localImagePath!).existsSync()) {
       imageProvider = FileImage(File(exp.localImagePath!));
@@ -377,16 +586,67 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                       color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                     ),
                   ),
-                  IconButton(
-                    key: const Key('detail_edit_button'),
-                    icon: const Icon(Icons.edit_outlined, size: 22),
-                    padding: const EdgeInsets.all(12),
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: _showEditSheet,
-                  ),
+                  if (canEdit)
+                    IconButton(
+                      key: const Key('detail_edit_button'),
+                      icon: const Icon(Icons.edit_outlined, size: 22),
+                      padding: const EdgeInsets.all(12),
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: _showEditSheet,
+                    )
+                  else
+                    const SizedBox(width: 48),
                 ],
               ),
               const SizedBox(height: 16),
+
+              // Delete Request Notice Banner (G3)
+              if (exp.hasDeleteRequest) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: (isDark ? AppColors.darkDanger : AppColors.lightDanger)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                        size: 24,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Chờ trưởng duyệt xóa',
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Yêu cầu bởi: ${exp.deleteRequest!.byName.isNotEmpty ? exp.deleteRequest!.byName : "Thành viên"}',
+                              style: AppTextStyles.caption.copyWith(
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               // Watermarked Photo Preview Card
               GestureDetector(
@@ -545,6 +805,23 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                         ],
                       ),
                     ],
+                    if (exp.createdByName != null && exp.createdByName!.isNotEmpty) ...[
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          const Icon(Icons.person_outline_rounded, size: 20, color: Colors.grey),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Người chi: ${exp.createdByName}',
+                              style: AppTextStyles.body.copyWith(
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -582,26 +859,110 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
               ),
               const SizedBox(height: 24),
 
-              // Action buttons: Sửa and Xóa
-              Row(
-                children: [
-                  Expanded(
-                    child: SecondaryButton(
-                      label: 'Sửa',
+              // Action buttons based on Phase C roles & deleteRequest (G2, G3)
+              if (isOwner) ...[
+                if (exp.hasDeleteRequest) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PrimaryButton(
+                          label: 'Xóa hẳn',
+                          icon: const Icon(Icons.delete_forever_rounded),
+                          onPressed: _handleOwnerApproveDelete,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SecondaryButton(
+                          label: 'Giữ lại',
+                          icon: const Icon(Icons.check_circle_outline_rounded),
+                          onPressed: _handleOwnerRejectDelete,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (canEdit) ...[
+                    const SizedBox(height: 12),
+                    SecondaryButton(
+                      label: 'Sửa khoản chi',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: _showEditSheet,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: GhostButton(
-                      label: 'Xóa',
-                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-                      onPressed: _handleDelete,
-                    ),
+                  ],
+                ] else ...[
+                  Row(
+                    children: [
+                      if (canEdit) ...[
+                        Expanded(
+                          child: SecondaryButton(
+                            label: 'Sửa',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: _showEditSheet,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: GhostButton(
+                          label: 'Xóa',
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                          onPressed: _handleDelete,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
+              ] else ...[
+                // Non-owner member in shared ledger
+                if (exp.hasDeleteRequest) ...[
+                  if (exp.deleteRequest?.byUid == user?.uid)
+                    SecondaryButton(
+                      label: 'Hủy yêu cầu xóa',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: _handleCancelDeleteRequest,
+                    )
+                  else
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: (isDark ? AppColors.darkDanger : AppColors.lightDanger)
+                              .withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'Đang chờ trưởng duyệt yêu cầu xóa',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ] else ...[
+                  Row(
+                    children: [
+                      if (canEdit) ...[
+                        Expanded(
+                          child: SecondaryButton(
+                            label: 'Sửa',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: _showEditSheet,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: GhostButton(
+                          label: 'Yêu cầu xóa',
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.orange),
+                          onPressed: _handleRequestDelete,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ],
           ),
         ),

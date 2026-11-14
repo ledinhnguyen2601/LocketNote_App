@@ -4,11 +4,62 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/expense_repository.dart';
+import '../data/local_db.dart';
+import '../models/activity_log.dart';
 import '../models/app_settings.dart';
+import '../models/expense.dart';
+import '../models/ledger.dart';
 import 'auth_service.dart';
 import 'firestore_service.dart';
 import 'imgbb_service.dart';
 import 'location_service.dart';
+
+enum MergeOutcome {
+  applyIncoming,
+  keepLocal,
+  deleteLocal,
+}
+
+class MergeEngine {
+  /// Evaluates merge between existing [local] record and [incoming] cloud record according to G7 rules:
+  /// - Last-write-wins by updatedAt.
+  /// - Authoritative deleteRequest and real deletes (deleted == true).
+  static MergeOutcome evaluate({
+    required Expense? local,
+    required Expense incoming,
+  }) {
+    if (local == null) {
+      if (incoming.deleted) return MergeOutcome.keepLocal;
+      return MergeOutcome.applyIncoming;
+    }
+
+    // 1. Authoritative real deletes: incoming deleted wins over any local modification
+    if (incoming.deleted) {
+      return MergeOutcome.deleteLocal;
+    }
+
+    // 2. Incoming deleteRequest is authoritative over normal local updates
+    if (incoming.hasDeleteRequest && !local.hasDeleteRequest) {
+      return MergeOutcome.applyIncoming;
+    }
+
+    // 3. Local has deleteRequest but incoming does not:
+    // If incoming was updated at or after local request (e.g. owner resolution or requester cancellation in cloud), incoming wins.
+    // If local was updated more recently (e.g. pending local delete request), keep local.
+    if (!incoming.hasDeleteRequest && local.hasDeleteRequest) {
+      if (incoming.updatedAt >= local.updatedAt) {
+        return MergeOutcome.applyIncoming;
+      }
+      return MergeOutcome.keepLocal;
+    }
+
+    // 4. Default: Last-write-wins by updatedAt
+    if (incoming.updatedAt >= local.updatedAt) {
+      return MergeOutcome.applyIncoming;
+    }
+    return MergeOutcome.keepLocal;
+  }
+}
 
 enum SyncEngineState {
   idle,
@@ -119,6 +170,9 @@ class SyncEngine {
       // 1. Reset any records stuck in 'syncing' from app crash (Part 4.4)
       await _repo.resetStuckSyncing();
 
+      // Ensure Phase C migration has run for current user (G9)
+      await _repo.migrateToPhaseC(user.uid, displayName: user.displayName);
+
       // 2. First login on new device: restore from cloud if local DB is empty (Part 3.7)
       final localTotal = await _repo.getTotalCount(uid: user.uid);
       if (localTotal == 0) {
@@ -203,20 +257,24 @@ class SyncEngine {
               }
             }
 
-            // Step 2: Write to Firestore at locketnote_users/{uid}/expenses/{id}
+            // Step 2: Write to Firestore at ledgers/{ledgerId}/expenses/{id} (G6, G7)
             _emitStatus(SyncStatusInfo(
               state: SyncEngineState.syncing,
               lastMessage: 'Đang lưu "${exp.title}" lên Firestore...',
             ));
 
+            final effectiveLedgerId = exp.ledgerId ?? 'personal_${user.uid}';
             final toSave = exp.copyWith(
               ownerUid: user.uid,
+              ledgerId: effectiveLedgerId,
+              createdBy: exp.createdBy ?? user.uid,
+              createdByName: exp.createdByName ?? user.displayName ?? 'Tôi',
               imageUrl: imageUrl,
               imageDeleteUrl: imageDeleteUrl,
               thumbUrl: thumbUrl,
             );
 
-            await _firestore.saveExpense(user.uid, toSave);
+            await _firestore.saveExpenseToLedger(effectiveLedgerId, toSave);
 
             // Step 3: Mark synced locally
             await _repo.markSynced(
@@ -232,7 +290,8 @@ class SyncEngine {
               lastMessage: 'Đang xóa "${exp.title}"...',
             ));
 
-            await _firestore.deleteExpense(user.uid, exp.id);
+            final effectiveLedgerId = exp.ledgerId ?? 'personal_${user.uid}';
+            await _firestore.deleteExpenseFromLedger(effectiveLedgerId, exp.id);
 
             // Delete local files
             if (exp.localImagePath != null) {
@@ -274,7 +333,8 @@ class SyncEngine {
               await _repo.updateAddress(exp.id, address);
               // Also update in Firestore if already synced
               if (exp.syncStatus == 'synced') {
-                await _firestore.saveExpense(user.uid, exp.copyWith(address: address));
+                final ledId = exp.ledgerId ?? 'personal_${user.uid}';
+                await _firestore.saveExpenseToLedger(ledId, exp.copyWith(address: address));
               }
             }
           }
@@ -283,7 +343,13 @@ class SyncEngine {
         debugPrint('Geocode backfill error: $geoError');
       }
 
-      // 5. Update lastSyncAt timestamp
+      // 5. Sync pending activity logs (G4)
+      await _syncPendingActivityLogs();
+
+      // 6. Catch-up query on resume/start: updatedAt > lastPulledAt (G7)
+      await catchUpUserLedgers(user.uid);
+
+      // 7. Update lastSyncAt timestamp
       final finishTime = DateTime.now().toUtc().millisecondsSinceEpoch;
       onSyncSuccess?.call(finishTime);
 
@@ -303,6 +369,121 @@ class SyncEngine {
     } finally {
       _isSyncing = false;
     }
+  }
+
+  /// Merges a cloud expense record into the local SQLite database according to G7 rules.
+  Future<void> mergeCloudExpense(Expense incoming) async {
+    final local = await _repo.getById(incoming.id);
+    final outcome = MergeEngine.evaluate(local: local, incoming: incoming);
+
+    switch (outcome) {
+      case MergeOutcome.applyIncoming:
+        if (local == null) {
+          await _repo.insert(incoming.copyWith(syncStatus: 'synced'));
+        } else {
+          // Keep local image paths if cloud record does not have local filesystem paths
+          final merged = incoming.copyWith(
+            localImagePath: local.localImagePath,
+            localThumbPath: local.localThumbPath,
+            syncStatus: 'synced',
+          );
+          final db = await LocalDb.database;
+          await db.update(
+            LocalDb.tableExpenses,
+            merged.toMap(),
+            where: 'id = ?',
+            whereArgs: [merged.id],
+          );
+          ExpenseRepository.notifyChanged();
+        }
+        break;
+      case MergeOutcome.deleteLocal:
+        await _repo.softDelete(incoming.id);
+        break;
+      case MergeOutcome.keepLocal:
+        // Local is authoritative or newer; keep local state pending to sync back
+        break;
+    }
+  }
+
+  /// Catch-up query on resume & start: queries Firestore expenses with updatedAt > lastPulledAt (G7).
+  Future<void> catchUpUserLedgers(String uid) async {
+    try {
+      final db = await LocalDb.database;
+      final rows = await db.query(LocalDb.tableLedgers);
+      final ledgers = rows.map((r) => Ledger.fromMap(r)).toList();
+      final userLedgers = ledgers.where((l) => l.isMember(uid) || l.isOwner(uid)).toList();
+
+      for (final ledger in userLedgers) {
+        final lastPulledAt = ledger.lastPulledAt?.millisecondsSinceEpoch ?? 0;
+        final cloudExpenses = await _firestore.catchUpExpenses(ledger.id, lastPulledAt);
+        for (final exp in cloudExpenses) {
+          await mergeCloudExpense(exp);
+        }
+
+        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+        await db.update(
+          LocalDb.tableLedgers,
+          {'lastPulledAt': now},
+          where: 'id = ?',
+          whereArgs: [ledger.id],
+        );
+      }
+    } catch (e) {
+      debugPrint('SyncEngine catchUpUserLedgers error: $e');
+    }
+  }
+
+  /// Pushes un-synced activity logs from SQLite to Firestore (G4).
+  Future<void> _syncPendingActivityLogs() async {
+    try {
+      final db = await LocalDb.database;
+      final rows = await db.query(
+        LocalDb.tableActivityLogs,
+        orderBy: 'createdAt ASC',
+        limit: 30,
+      );
+      for (final row in rows) {
+        final log = ActivityLog.fromMap(row);
+        await _firestore.saveActivityLog(log);
+      }
+    } catch (e) {
+      debugPrint('SyncEngine _syncPendingActivityLogs error: $e');
+    }
+  }
+
+  StreamSubscription<List<Expense>>? _foregroundSubscription;
+  String? _listeningLedgerId;
+
+  /// Starts listening to realtime Firestore snapshot stream for active ledger while in foreground (G7).
+  void startForegroundListener(String ledgerId) {
+    if (_listeningLedgerId == ledgerId && _foregroundSubscription != null) {
+      return;
+    }
+    stopForegroundListener();
+    _listeningLedgerId = ledgerId;
+    _foregroundSubscription = _firestore.watchLedgerExpenses(ledgerId).listen(
+      (expenses) {
+        for (final exp in expenses) {
+          mergeCloudExpense(exp);
+        }
+      },
+      onError: (e) {
+        debugPrint('SyncEngine foreground snapshot error on $ledgerId: $e');
+      },
+    );
+  }
+
+  /// Stops realtime foreground snapshot listener.
+  void stopForegroundListener() {
+    _foregroundSubscription?.cancel();
+    _foregroundSubscription = null;
+    _listeningLedgerId = null;
+  }
+
+  void dispose() {
+    stopForegroundListener();
+    _statusController.close();
   }
 
   /// Calculates backoff in milliseconds: 1m, 5m, 15m, 60m (Part 4.5).

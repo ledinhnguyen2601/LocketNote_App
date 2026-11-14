@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../services/auth_service.dart';
@@ -28,7 +29,9 @@ class MainHomeScreen extends ConsumerStatefulWidget {
 class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   ProviderSubscription<AsyncValue<bool>>? _onlineSubscription;
+  ProviderSubscription<String>? _activeLedgerSubscription;
   StreamSubscription<String?>? _notificationSubscription;
+  SyncEngine? _syncEngine;
   DateTime? _lastBackPressTime;
 
   final List<Widget> _screens = const [
@@ -42,11 +45,26 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _syncEngine = ref.read(syncEngineProvider);
 
     // App start sync trigger (Task T3)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _triggerAutoSync();
       _scheduleNotifications();
+
+      final initialActiveId = ref.read(activeLedgerIdProvider);
+      if (initialActiveId.isNotEmpty && !initialActiveId.startsWith('personal_')) {
+        _syncEngine?.startForegroundListener(initialActiveId);
+      }
+    });
+
+    // Listen to active ledger ID changes to update realtime snapshot listener (G7)
+    _activeLedgerSubscription = ref.listenManual<String>(activeLedgerIdProvider, (previous, next) {
+      if (next.isNotEmpty && !next.startsWith('personal_')) {
+        _syncEngine?.startForegroundListener(next);
+      } else {
+        _syncEngine?.stopForegroundListener();
+      }
     });
 
     // Handle tapping on notifications (Task B3)
@@ -83,6 +101,12 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
     if (state == AppLifecycleState.resumed) {
       _triggerAutoSync();
       _scheduleNotifications();
+      final activeId = ref.read(activeLedgerIdProvider);
+      if (activeId.isNotEmpty && !activeId.startsWith('personal_')) {
+        ref.read(syncEngineProvider).startForegroundListener(activeId);
+      }
+    } else if (state == AppLifecycleState.paused) {
+      ref.read(syncEngineProvider).stopForegroundListener();
     }
   }
 
@@ -131,6 +155,8 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _syncEngine?.stopForegroundListener();
+    _activeLedgerSubscription?.close();
     _onlineSubscription?.close();
     _notificationSubscription?.cancel();
     super.dispose();

@@ -6,6 +6,11 @@ import 'package:go_router/go_router.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/camera_screen.dart';
 import '../screens/expense_detail_screen.dart';
+import '../screens/join_ledger_screen.dart';
+import '../screens/ledger_activity_log_screen.dart';
+import '../screens/ledger_invite_screen.dart';
+import '../screens/ledger_members_screen.dart';
+import '../screens/ledgers_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/main_home_screen.dart';
 import '../screens/permissions_screen.dart';
@@ -104,6 +109,60 @@ final routerProvider = Provider<GoRouter>((ref) {
             context: context,
             state: state,
             child: ExpenseDetailScreen(expenseId: id),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/ledgers',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const LedgersScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/ledgers/join',
+        pageBuilder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          final code =
+              extra?['code'] as String? ?? state.uri.queryParameters['code'];
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: JoinLedgerScreen(initialCode: code),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/ledgers/:ledgerId/invite',
+        pageBuilder: (context, state) {
+          final ledgerId = state.pathParameters['ledgerId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: LedgerInviteScreen(ledgerId: ledgerId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/ledgers/:ledgerId/members',
+        pageBuilder: (context, state) {
+          final ledgerId = state.pathParameters['ledgerId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: LedgerMembersScreen(ledgerId: ledgerId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/ledgers/:ledgerId/logs',
+        pageBuilder: (context, state) {
+          final ledgerId = state.pathParameters['ledgerId'] ?? '';
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: LedgerActivityLogScreen(ledgerId: ledgerId),
           );
         },
       ),

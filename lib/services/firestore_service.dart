@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import '../models/activity_log.dart';
 import '../models/expense.dart';
 
 class FirestoreService {
@@ -68,6 +69,134 @@ class FirestoreService {
       );
     } catch (e) {
       debugPrint('Firestore delete error (ignored if not found): $e');
+    }
+  }
+
+  /// Writes an expense to ledgers/{ledgerId}/expenses/{expenseId} with set(merge) (G6, G7).
+  Future<void> saveExpenseToLedger(String ledgerId, Expense expense) async {
+    final fs = _instance;
+    if (fs == null) {
+      debugPrint('FirestoreService: Offline mock mode, skipped Firestore ledger write');
+      return;
+    }
+
+    final docRef = fs
+        .collection('ledgers')
+        .doc(ledgerId)
+        .collection('expenses')
+        .doc(expense.id);
+
+    final data = expense.toFirestoreMap();
+    data['syncedAt'] = FieldValue.serverTimestamp();
+
+    await docRef.set(data, SetOptions(merge: true)).timeout(
+      const Duration(seconds: 15),
+      onTimeout: () => throw Exception('Hết thời gian lưu Firestore (15s)'),
+    );
+  }
+
+  /// Deletes an expense from ledgers/{ledgerId}/expenses/{expenseId} (G6, G7).
+  Future<void> deleteExpenseFromLedger(String ledgerId, String expenseId) async {
+    final fs = _instance;
+    if (fs == null) return;
+
+    try {
+      final docRef = fs
+          .collection('ledgers')
+          .doc(ledgerId)
+          .collection('expenses')
+          .doc(expenseId);
+      await docRef.delete().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('Hết thời gian xóa Firestore (15s)'),
+      );
+    } catch (e) {
+      debugPrint('Firestore delete error on ledger $ledgerId (ignored if not found): $e');
+    }
+  }
+
+  /// Catch-up query on resume & app start: fetches expenses updated after [lastPulledAt] (G7).
+  Future<List<Expense>> catchUpExpenses(String ledgerId, int lastPulledAt) async {
+    final fs = _instance;
+    if (fs == null) return [];
+
+    try {
+      final snapshot = await fs
+          .collection('ledgers')
+          .doc(ledgerId)
+          .collection('expenses')
+          .where('updatedAt', isGreaterThan: lastPulledAt)
+          .get()
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () => throw Exception('Hết thời gian truy vấn bù Firestore (15s)'),
+          );
+
+      return snapshot.docs.map((doc) {
+        return Expense.fromFirestoreMap(doc.data(), doc.id);
+      }).toList();
+    } catch (e) {
+      debugPrint('FirestoreService catchUpExpenses error: $e');
+      return [];
+    }
+  }
+
+  /// Stream of expense changes for the active ledger while app is in foreground (G7).
+  Stream<List<Expense>> watchLedgerExpenses(String ledgerId) {
+    final fs = _instance;
+    if (fs == null) return const Stream.empty();
+
+    return fs
+        .collection('ledgers')
+        .doc(ledgerId)
+        .collection('expenses')
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return Expense.fromFirestoreMap(doc.data(), doc.id);
+      }).toList();
+    });
+  }
+
+  /// Writes an immutable activity log entry to ledgers/{ledgerId}/logs/{logId} (G4).
+  Future<void> saveActivityLog(ActivityLog log) async {
+    final fs = _instance;
+    if (fs == null) return;
+
+    try {
+      await fs
+          .collection('ledgers')
+          .doc(log.ledgerId)
+          .collection('logs')
+          .doc(log.id)
+          .set(log.toFirestoreMap())
+          .timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('FirestoreService saveActivityLog error: $e');
+    }
+  }
+
+  /// Fetches newest activity logs from ledgers/{ledgerId}/logs (G4).
+  Future<List<ActivityLog>> fetchActivityLogs(String ledgerId, {int limit = 100}) async {
+    final fs = _instance;
+    if (fs == null) return [];
+
+    try {
+      final snapshot = await fs
+          .collection('ledgers')
+          .doc(ledgerId)
+          .collection('logs')
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .get()
+          .timeout(const Duration(seconds: 15));
+
+      return snapshot.docs.map((doc) {
+        return ActivityLog.fromFirestoreMap(doc.data(), doc.id);
+      }).toList();
+    } catch (e) {
+      debugPrint('FirestoreService fetchActivityLogs error: $e');
+      return [];
     }
   }
 

@@ -15,6 +15,7 @@ import '../widgets/app_toast.dart';
 import '../widgets/buttons.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/ledger_switcher_chip.dart';
 import '../widgets/month_picker.dart';
 import '../widgets/section_header.dart';
 
@@ -37,6 +38,7 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
   Map<String, int> _categoryTotals = {};
   Map<int, int> _dailyTotals = {};
   List<Expense> _topExpenses = [];
+  Map<String, int> _memberTotals = {};
 
   // Consistent category palette
   static const Map<String, Color> _categoryColors = {
@@ -66,6 +68,7 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
       final categories = await repo.getCategoryTotalsForMonth(year, month);
       final daily = await repo.getDailyTotalsForMonth(year, month);
       final top3 = await repo.getTopExpensesForMonth(year, month, limit: 3);
+      final memberTotals = await repo.getMemberTotalsForMonth(year, month);
 
       if (mounted) {
         setState(() {
@@ -74,6 +77,7 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
           _categoryTotals = categories;
           _dailyTotals = daily;
           _topExpenses = top3;
+          _memberTotals = memberTotals;
           _isLoading = false;
         });
       }
@@ -104,6 +108,8 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
       if (mounted) _loadSummaryData();
     });
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeLedger = ref.watch(activeLedgerProvider).value;
+    final isSharedLedger = activeLedger?.isShared ?? false;
     // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
     final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
 
@@ -117,6 +123,13 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
             key: const PageStorageKey('summary_screen_list'),
             padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
             children: [
+              // Ledger Switcher
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: LedgerSwitcherChip(),
+              ),
+              const SizedBox(height: 12),
+
               // Header & Month Picker (T6 a: Wrap prevents horizontal overflow on small screens)
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
@@ -430,6 +443,126 @@ class _SummaryScreenState extends ConsumerState<SummaryScreen> {
                       ),
                     );
                   }),
+                ],
+
+                // Per-member totals card (G8: "Ai chi bao nhiêu")
+                if (isSharedLedger) ...[
+                  const SizedBox(height: 20),
+                  GlassCard(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.groups_rounded,
+                              size: 22,
+                              color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Ai chi bao nhiêu',
+                              style: AppTextStyles.heading.copyWith(
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Chi tiêu theo từng thành viên trong sổ chung tháng này.',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_memberTotals.isEmpty)
+                          Text(
+                            'Chưa có dữ liệu chi tiêu trong tháng.',
+                            style: AppTextStyles.caption.copyWith(
+                              color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                            ),
+                          )
+                        else
+                          ..._memberTotals.entries.map((entry) {
+                            final name = entry.key;
+                            final amount = entry.value;
+                            final percent = _monthTotalVnd > 0 ? (amount / _monthTotalVnd) : 0.0;
+                            final percentStr = (percent * 100).toStringAsFixed(1);
+                            final initial = name.isNotEmpty ? name[0].toUpperCase() : 'T';
+
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 26,
+                                        height: 26,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Text(
+                                          initial,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          name,
+                                          style: AppTextStyles.bodyMedium.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        MoneyFormat.format(amount),
+                                        style: AppTextStyles.body.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '($percentStr%)',
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: percent.clamp(0.0, 1.0),
+                                      minHeight: 6,
+                                      backgroundColor: isDark ? Colors.white12 : Colors.black12,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
                 ],
 
                 const SizedBox(height: 28),

@@ -34,6 +34,7 @@
 - [x] Task B2: Faster GPS acquisition (2-min cache, 6s timeout, grey-to-green pin, 2s shutter wait)
 - [x] Task B3: Local notifications (2 channels, Android 13 permission flow, inexact scheduling, boot receiver, N1-N4)
 - [x] Phase B Verification: Inventory, guard check, guard proof (0.13e), 54/54 tests passed, release build v1.2.0+5
+- [x] Phase C: Groups & Shared Ledgers (G1 to G10 + G11 optional switch, 92/92 tests passed)
 
 ---
 
@@ -945,4 +946,132 @@ The following items require a physical Android device and cannot be fully verifi
 3. **Android 13+ notification shade delivery**: System notification tray display, notification drawer styling, and heads-up popups on physical Android 13/14 devices.
 4. **Device reboot boot receiver**: Platform `BOOT_COMPLETED` broadcast delivery and alarm restoration following physical device power cycles.
 5. **ColorOS / Realme background optimization**: Vendor-specific aggressive battery management and autostart permission enforcement on Oppo/Realme devices.
+
+---
+
+### Step Phase C: Groups & Shared Ledgers (G1 to G10 + G11)
+- **Date/Time**: 2026-11-15 01:05 (UTC+7)
+- **What was done**:
+  1. **G1: Active Ledger Switcher & Persistence**:
+     - Created `LedgerSwitcherChip` widget in `lib/widgets/ledger_switcher_chip.dart` mounted on `TodayScreen` app bar.
+     - Persists active ledger selection via `activeLedgerIdProvider` and `SharedPreferences`.
+     - Tapping chip opens `LedgerPickerSheet` modal with visual indicator for active ledger, pending delete badge, and quick action to manage ledgers or create a new group.
+  2. **G2: Crockford Base32 Invite Code System**:
+     - Implemented `InviteService` in `lib/services/invite_service.dart`.
+     - Strictly enforces Crockford Base32 alphabet `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (32 characters, excluding `I`, `L`, `O`, `U`).
+     - Normalizes incoming codes: uppercasing, stripping whitespace/punctuation, formatting as `XXXX-XXXX`.
+     - Configured 7-day expiration time (`Duration(days: 7)`).
+  3. **G3: Invite, Join & Member Management Screens**:
+     - `LedgerInviteScreen` (`lib/screens/ledger_invite_screen.dart`): Generates and displays invite code with one-tap clipboard copy and share sheet.
+     - `JoinLedgerScreen` (`lib/screens/join_ledger_screen.dart`): Clean code input form with instant Crockford format validation and membership joining.
+     - `LedgersScreen` (`lib/screens/ledgers_screen.dart`): Lists all personal and shared ledgers with active badge, member counts, pending deletion badges, and action menus.
+     - `LedgerMembersScreen` (`lib/screens/ledger_members_screen.dart`): Displays member list with roles (Trưởng sổ / Thành viên), join dates, and link to Activity Logs.
+  4. **G4: Expense Permissions & Diff Logging**:
+     - Built fine-grained permissions into `ExpenseDetailScreen` (`lib/screens/expense_detail_screen.dart`).
+     - Creator can edit own expenses; Ledger owner can edit any expense; Non-owner members cannot edit expenses created by other members.
+     - Edits compute before/after diffs and record `expense_edit` events in `ActivityLog`.
+  5. **G5: Delete Requests & Two-Stage Deletion**:
+     - Non-owner members initiate deletion by submitting a `DeleteRequest` with author and timestamp.
+     - Visual dimming applied to pending deletion expenses on `TodayScreen` and `ExpenseListScreen`: opacity 0.5, red border, and "Chờ trưởng duyệt" badge chip.
+     - Owner on `ExpenseDetailScreen` sees pending request banner with actions: "Xóa hẳn" (approves deletion -> soft-deleted locally & synced) or "Giữ lại" (rejects deletion -> clears deleteRequest).
+     - Non-owner can cancel their own delete request ("Hủy yêu cầu").
+     - Pending deletion count badged on `LedgerSwitcherChip` and `SettingsScreen` "Sổ chi tiêu của tôi" card.
+  6. **G6: Ledger Activity Log**:
+     - Created `LedgerActivityLogScreen` (`lib/screens/ledger_activity_log_screen.dart`) routed at `/ledgers/:ledgerId/logs`.
+     - Reverse-chronological feed with filter chips for members and action types (`expense_add`, `expense_edit`, `delete_request`, `delete_approve`, `delete_reject`).
+     - Visual diff cards showing old vs new values for title, amount, category, and notes.
+  7. **G7: Realtime Pull & Conflict Resolution (MergeEngine)**:
+     - `FirestoreService` updated to query and listen to `ledgers/{ledgerId}/expenses`.
+     - Foreground snapshot listener attached in `MainHomeScreen` on active shared ledger.
+     - Catch-up query on resume pulls all expenses where `updatedAt > lastPulledAt`.
+     - `MergeEngine` implements G7 conflict rules:
+       - Authoritative real deletes (`deleted == true`) always win.
+       - Authoritative `deleteRequest` wins over normal local updates.
+       - Last-write-wins by `updatedAt` for standard concurrent edits.
+  8. **G8: Per-Member Totals & Visual Identity**:
+     - `SummaryScreen` (`lib/screens/summary_screen.dart`) features "Ai chi bao nhiêu" card with individual member spending breakdowns, percentages, and progress bars.
+     - `ExpenseTile` (`lib/widgets/expense_tile.dart`) displays initial avatar pill of the expense creator next to category and time.
+  9. **G9: Database Schema v3 Migration**:
+     - `LocalDb` updated to schema version 3 with automatic migration.
+     - Added 7 columns to `expenses` (`ledgerId`, `createdBy`, `createdByName`, `updatedBy`, `deleteRequestedBy`, `deleteRequestedByName`, `deleteRequestedAt`).
+     - Created `ledgers` table and `activity_logs` table with indices.
+     - Migrated all legacy expenses to the user's default personal ledger (`personal_{ownerUid}`).
+  10. **G10: Firestore Security Rules**:
+      - `firestore.rules` updated to enforce member-only read/write access to `ledgers/{ledgerId}/**`.
+      - Only ledger members can read/create expenses; only creator or owner can edit; only owner can approve deletion.
+  11. **G11: Optional Push Notification Switch**:
+      - Added `groupDeleteAlertEnabled` in `AppSettings` and `SettingsStore`.
+      - Toggle in `SettingsScreen` under "Thông báo nhóm" with explicit disclaimer regarding battery saving and ColorOS / Realme limitations. Default is OFF.
+
+- **Files Created/Modified**:
+  - `lib/models/ledger.dart` (new)
+  - `lib/models/activity_log.dart` (new)
+  - `lib/models/expense.dart` (updated with Phase C fields & DeleteRequest)
+  - `lib/models/app_settings.dart` (updated with groupDeleteAlertEnabled)
+  - `lib/services/invite_service.dart` (new)
+  - `lib/services/ledger_service.dart` (new)
+  - `lib/services/firestore_service.dart` (updated with ledger & activity log methods)
+  - `lib/services/sync_engine.dart` (updated with MergeEngine & foreground listener)
+  - `lib/data/local_db.dart` (schema v3 migration)
+  - `lib/data/expense_repository.dart` (delete requests & member totals)
+  - `lib/data/expense_providers.dart` (active ledger providers)
+  - `lib/data/settings_store.dart` (persisting groupDeleteAlertEnabled)
+  - `lib/widgets/ledger_switcher_chip.dart` (new)
+  - `lib/widgets/ledger_picker_sheet.dart` (new)
+  - `lib/widgets/expense_tile.dart` (creator avatar, dimming & deleteRequest badge)
+  - `lib/screens/today_screen.dart` (ledger chip & delete request indicator)
+  - `lib/screens/expense_list_screen.dart` (delete request indicator)
+  - `lib/screens/expense_detail_screen.dart` (permissions, delete request workflow, diff log)
+  - `lib/screens/summary_screen.dart` (per-member totals breakdown)
+  - `lib/screens/settings_screen.dart` (ledger manager card & G11 switch)
+  - `lib/screens/main_home_screen.dart` (foreground sync management)
+  - `lib/screens/ledgers_screen.dart` (new)
+  - `lib/screens/ledger_invite_screen.dart` (new)
+  - `lib/screens/join_ledger_screen.dart` (new)
+  - `lib/screens/ledger_members_screen.dart` (new)
+  - `lib/screens/ledger_activity_log_screen.dart` (new)
+  - `lib/config/router.dart` (registered routes)
+  - `firestore.rules` (hardened rules for ledgers and subcollections)
+  - `test/unit/group_permissions_test.dart` (new unit tests)
+  - `test/unit/group_merge_rules_test.dart` (new unit tests)
+
+- **Test Suite Results**:
+  - `flutter analyze`: **0 issues found** (clean).
+  - `flutter test`: **92/92 tests passed** (100% pass rate, including 15 new Phase C tests).
+
+---
+
+### Manual User Steps: Deploying Firestore Rules
+To enforce server-side security rules for shared ledgers, the project owner must publish `firestore.rules`:
+1. **Via Firebase CLI** (Recommended if configured):
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+2. **Via Firebase Web Console**:
+   - Navigate to [Firebase Console](https://console.firebase.google.com/).
+   - Open your project (`locketnote` or configured project ID).
+   - In the left sidebar, click **Firestore Database** > **Rules** tab.
+   - Open `firestore.rules` in this project repository, copy its entire contents, and paste into the online editor.
+   - Click **Publish**. The security rules become active across all shared ledgers immediately.
+
+---
+
+### Two-Account Test Matrix (G1 - G10)
+*Status: [UNTESTED in automated headless environment — requires two physical Google accounts and Firebase Production connectivity]*
+
+| Test ID | Scenario | Actor A (Owner) | Actor B (Member) | Expected Result | Pass Criteria |
+|---|---|---|---|---|---|
+| **TM-01** | Create Shared Ledger | Creates "Chuyến đi Đà Lạt" | N/A | Ledger appears in Actor A's list with "Trưởng sổ" badge | Ledger stored in SQLite & Firestore `/ledgers/{id}` |
+| **TM-02** | Generate Invite Code | Opens "Mời thành viên" | N/A | Displays Crockford code (e.g. `H8KJ-92MN`) with 7-day expiration | Code valid Base32, excludes 0/1/O/I |
+| **TM-03** | Join via Code | N/A | Enters `h8kj 92mn` in "Tham gia bằng mã" | Code normalized, Actor B added to `memberUids` & `members` map | Actor B gains instant read access to ledger |
+| **TM-04** | Member Adds Expense | N/A | Creates expense "Xăng xe 100.000 đ" | Expense saved with `createdBy = Actor B`, `ledgerId` set | Visible in Today list of Actor B |
+| **TM-05** | Realtime Pull on Owner | Observes Today screen | N/A | Foreground snapshot listener receives expense within 2s | "Xăng xe 100.000 đ" appears with Actor B's avatar |
+| **TM-06** | Creator Edits Expense | N/A | Edits amount to 120.000 đ | Edit allowed, diff captured in `/activity_logs` | Both see updated amount 120.000 đ |
+| **TM-07** | Non-Creator Edit Rejection | Attempts to edit Actor B's expense | N/A | Allowed for Owner (Trưởng sổ); disallowed for third-party member | Non-owner non-creator has disabled edit controls |
+| **TM-08** | Member Requests Deletion | N/A | Taps "Yêu cầu xóa" on their expense | Expense enters pending deletion state: opacity 0.5, red border, "Chờ trưởng duyệt" | Badge count increments on switcher chip |
+| **TM-09** | Owner Resolves Deletion | Opens ExpenseDetail, taps "Xóa hẳn" | N/A | Expense soft-deleted on cloud & local; removed from active lists | Activity log logs `delete_approve` |
+| **TM-10** | Owner Rejects Deletion | Opens ExpenseDetail, taps "Giữ lại" | N/A | DeleteRequest cleared; visual dimming removed; restored to normal | Activity log logs `delete_reject` |
+| **TM-11** | Member Spending Breakdown | Navigates to Tổng kết | Navigates to Tổng kết | "Ai chi bao nhiêu" card displays Actor A vs Actor B spending sums | Member progress bars & percentage match exactly |
+| **TM-12** | Activity Log Inspection | Taps "Lịch sử hoạt động" | Taps "Lịch sử hoạt động" | Reverse-chronological timeline of adds, edits, delete requests & approvals | Member & action filters filter entries correctly |
+
 
