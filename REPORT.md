@@ -36,6 +36,7 @@
 - [x] Phase B Verification: Inventory, guard check, guard proof (0.13e), 54/54 tests passed, release build v1.2.0+5
 - [x] Phase C: Groups & Shared Ledgers (G1 to G10 + G11 optional switch, 92/92 tests passed)
 - [x] Phase D: Meter Scan (quét tính số điện nước) (M1 to M8, 109/109 tests passed, release build v1.3.0+6)
+- [x] Phase E: Parcel Check (quét QR hàng) (P1 to P8, local OCR & barcode verification, 144/144 tests passed, release build v1.4.0+7)
 
 ---
 
@@ -1138,8 +1139,11 @@ To enforce server-side security rules for shared ledgers, the project owner must
 | **Phase B** | `v1.2.0+5` (failed AOT) | N/A | N/A | - | - |
 | **Phase C** | `v1.2.0+5` | 24,789,905 bytes | 23.64 MB | +1,162,485 bytes (+1.11 MB) | +1,162,485 bytes (+1.11 MB) |
 | **Phase D** | `v1.3.0+6` | 56,525,419 bytes | 53.91 MB | +32,897,999 bytes (+31.37 MB) | +31,735,514 bytes (+30.27 MB) |
+| **Phase E** | `v1.4.0+7` | 72,023,436 bytes | 68.69 MB | +48,396,016 bytes (+46.16 MB) | +15,498,017 bytes (+14.78 MB) |
 
 *Note on APK Growth in Phase D*: The increase of ~30.27 MB is primarily attributed to bundling the on-device Google ML Kit Text Recognition native libraries (`com.google.android.gms:play-services-mlkit-text-recognition`) and model assets to enable 100% offline OCR recognition of electricity and water meter dials without cloud dependency.
+
+*Note on APK Growth in Phase E*: The increase of ~14.78 MB is primarily attributed to bundling the on-device Google ML Kit Barcode Scanning native libraries and C++ models (`com.google.android.gms:play-services-mlkit-barcode-scanning` & `google_mlkit_barcode_scanning`) to enable 100% offline QR/barcode decoding without cloud dependency.
 
 ---
 
@@ -1152,6 +1156,81 @@ To enforce server-side security rules for shared ledgers, the project owner must
 - **Frozen File Guard**: PASSED cleanly.
 - **Static Analysis**: 0 issues found.
 - **Test Suite**: 109/109 tests passed (100% pass rate).
+
+---
+
+### Step Phase E: Parcel Check (Quét QR hàng) (P1 to P8)
+- **Date/Time**: 2026-11-15 02:55 (UTC+7)
+- **What was done**:
+  1. **P1: UI Navigation & Tiện ích Tile**:
+     - Added second tile "Quét QR hàng" under "Tiện ích" on `TodayScreen` (`lib/screens/today_screen.dart`) alongside "Quét tính số".
+     - Displays badge with reactive count of pending orders ("N đơn đang chờ") powered by Riverpod `pendingOrdersCountProvider`.
+     - Tapping navigates to `/parcel`.
+     - Registered routes in `lib/config/router.dart`: `/parcel`, `/parcel/add`, `/parcel/verify`.
+  2. **P2: Privacy & Zero Cloud Leak**:
+     - Strict local-only architecture: Order screenshots, parcel scan photos, and personal data (names, phones, addresses) are stored exclusively in local app storage directory (`parcel_photos`) and local SQLite.
+     - Zero uploads to imgBB or Firestore.
+     - Implemented `PiiMasker` (`lib/utils/pii_masker.dart`) masking phone numbers (`098****321`), Vietnamese names (`N***** V** A**`), addresses, and providing safe logging sanitization.
+     - Added "Xóa dữ liệu đơn hàng" card in `SettingsScreen` (`lib/screens/settings_screen.dart`) with a confirmation dialog (`ConfirmDialog`) which wipes the SQLite `parcel_orders` table and physically deletes the `parcel_photos` directory.
+  3. **P3: Expected Orders Capture & OCR Parser**:
+     - Implemented `ParcelOrder` model (`lib/models/parcel_order.dart`) with 10 fields (id, trackingCode, carrier, orderId, shopName, recipientName, recipientPhone, recipientAddress, codAmountVnd, isPaid, notes, status, checkedAt, parcelPhotoPath, resultsJson, createdAt).
+     - Implemented `ParcelOcrParser` (`lib/services/parcel_ocr_parser.dart`):
+       - Automatically detects carriers by keyword and tracking prefixes: SPX Express (`SPX...`), GHN (`GHN...`, `840...`), J&T Express (`84...`), Viettel Post (`VTP...`), GHTK (`S...`), Ninja Van (`NLV...`), Best Express (`BEST...`).
+       - Extracts carrier, tracking code, order code, recipient name, phone, address, COD amount, and paid status from e-commerce screenshots (Shopee, TikTok Shop, Lazada).
+       - Supports clean integer amount parsing in VND with word-boundary checks.
+     - Implemented `ParcelAddScreen` (`lib/screens/parcel_add_screen.dart`): lets user select order screenshot from gallery, triggers OCR parse, auto-fills form, permits user review/editing, and saves order with status `pending`.
+  4. **P4: Parcel Scanning (Camera / Gallery) & Hybrid Barcode/OCR**:
+     - Added `google_mlkit_barcode_scanning: ^1.0.3` to `pubspec.yaml`.
+     - Updated `AndroidManifest.xml` with barcode vision dependency and `proguard-rules.pro` with ML Kit rules.
+     - Implemented `ParcelVerifyScreen` (`lib/screens/parcel_verify_screen.dart`):
+       - Supports capturing via camera or picking from gallery.
+       - Runs hybrid scanner: barcode scanner extracts tracking code or carrier URL (decoding tracking query parameters if QR is a URL), while OCR extracts shipping label text (carrier, recipient phone/name/address, COD).
+  5. **P5: Matching Engine & Verdict Rules**:
+     - Implemented `ParcelMatcher` (`lib/services/parcel_matcher.dart`):
+       - Normalizes text: strips Vietnamese diacritics and converts to uppercase.
+       - Masked comparison: matches masked phone numbers (`098****321`) or names (`N***** V** A**`) by verifying matching characters at corresponding unmasked indices and length compatibility.
+       - Fuzzy similarity: computes Levenshtein-based similarity with threshold >= 0.8 for shop names and product/shipping names.
+       - Strict integer comparison for COD amount.
+       - Evaluates verdict status:
+         - `KHỚP` (green banner): Tracking code matches, or recipient phone matches AND (COD matches OR shop/carrier matches).
+         - `CẦN XEM LẠI` (amber banner): Phone or tracking match but COD differs, or OCR confidence low / partial match.
+         - `KHÔNG KHỚP` (red banner): Tracking or phone found on label and contradicts expected order.
+       - Prominent Red Warning: Specifically detects when the expected order is prepaid (`isPaid == true` or `codAmountVnd == 0`), but the scanned parcel has `codAmount > 0` (classic COD parcel scam pattern).
+       - Tie-break handling: When multiple pending orders share the same phone/carrier, matches by tracking code first, then exact COD amount, then most recent order.
+  6. **P6: Scam Warnings & Honest OCR Disclaimer**:
+     - Displays exact advisory warning on `KHÔNG KHỚP`:
+       `"Cảnh báo: Thông tin gói hàng KHÔNG khớp với bất kỳ đơn hàng nào bạn đang chờ. Tuyệt đối KHÔNG nhận hàng hoặc trả tiền nếu không chắc chắn. Hãy gọi người gửi để xác minh."`
+     - Displays honest non-definitive OCR disclaimer:
+       `"Kết quả đối chiếu dựa trên nhận dạng văn bản (OCR) và quét mã vạch trên thiết bị, mang tính tham khảo. Vui lòng kiểm tra thực tế nhãn dán gói hàng trước khi quyết định nhận hàng."`
+  7. **P7: Storage, Proof Viewer & Audit Trail**:
+     - Implemented `ParcelRepository` (`lib/data/parcel_repository.dart`) and `local_db.dart` migration to v5:
+       - Created `parcel_orders` table with indexes `idx_parcel_orders_status`, `idx_parcel_orders_trackingCode`, and `idx_parcel_orders_createdAt`.
+     - Upon verification confirmation: updates status to `checked`, records `checkedAt`, persists local parcel photo path, and stores per-field comparison JSON (`resultsJson`).
+     - Implemented `ParcelScreen` (`lib/screens/parcel_screen.dart`):
+       - Two tabs: "Đang chờ" (pending orders) and "Đã check" (verified orders).
+       - Tapping a verified order opens modal proof sheet showing verification timestamp, parcel photo, verdict banner, and per-field comparison table (Mã vận đơn, Đơn vị vận chuyển, Tiền thu COD, Người nhận, Số điện thoại, Địa chỉ).
+  8. **P8: Unit Tests & Verification**:
+     - Authored 35 comprehensive unit tests:
+       - `test/unit/parcel_matcher_test.dart` (20 tests: normalization, masked phone & name matching, Levenshtein fuzzy similarity, verdict evaluation for KHỚP / CẦN XEM LẠI / KHÔNG KHỚP, COD scam warning on prepaid orders, tie-breaking).
+       - `test/unit/parcel_ocr_parser_test.dart` (12 tests: carrier auto-detection for SPX/GHN/J&T/Viettel/GHTK/NinjaVan/BestExpress, barcode & URL tracking extraction, VND amount parser, purchase screenshot extraction, shipping label extraction).
+       - `test/unit/parcel_migration_test.dart` (3 tests: database upgrade from v4 to v5, table creation, and index verification).
+     - Entire project test suite: **144/144 tests passed** (100% pass rate).
+     - Static analysis: `flutter analyze` completed with **0 issues found**.
+     - Frozen guard: `tools\guard.ps1` **PASSED cleanly**.
+     - Release build: `tools\release.ps1 -Bump minor` succeeded, generating `release\LocketNote-v1.4.0+7.apk`.
+
+---
+
+### Release Delivery (Phase E)
+- **Tag**: `v1.4.0+7`
+- **Release APK**: `release\LocketNote-v1.4.0+7.apk`
+- **Latest Symlink/Copy**: `release\LocketNote-latest.apk`
+- **File Size**: 72,023,436 bytes (68.69 MB)
+- **SHA-256 Checksum**: `E3A5CFF976F7C7F1BCDB1AE3F7730F8E3FA60E9C96CF754008FDEAFB70CED64C`
+- **Frozen File Guard**: PASSED cleanly.
+- **Static Analysis**: 0 issues found.
+- **Test Suite**: 144/144 tests passed (100% pass rate).
+
 
 
 
