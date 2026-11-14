@@ -1074,4 +1074,17 @@ To enforce server-side security rules for shared ledgers, the project owner must
 | **TM-11** | Member Spending Breakdown | Navigates to Tổng kết | Navigates to Tổng kết | "Ai chi bao nhiêu" card displays Actor A vs Actor B spending sums | Member progress bars & percentage match exactly |
 | **TM-12** | Activity Log Inspection | Taps "Lịch sử hoạt động" | Taps "Lịch sử hoạt động" | Reverse-chronological timeline of adds, edits, delete requests & approvals | Member & action filters filter entries correctly |
 
+---
+
+### Release Delivery (Phase C)
+- **Tag**: `v1.2.0+5`
+- **Release APK**: `release\LocketNote-v1.2.0+5.apk`
+- **Latest Symlink/Copy**: `release\LocketNote-latest.apk`
+- **File Size**: 24,789,905 bytes (23.64 MB)
+- **SHA-256 Checksum**: `87E2C157FD08E7E9D4168F35BF0D7887B3FA89693B8B7086F0287C7603B74796`
+- **Frozen File Guard**: PASSED cleanly.
+- **Static Analysis**: 0 issues found.
+- **Test Suite**: 92/92 tests passed.
+
+
 
