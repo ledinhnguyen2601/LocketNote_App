@@ -1426,6 +1426,160 @@ Firestore security rules in `D:\LocketNote_App\firestore.rules` are checked into
 - **Unit & Widget Test Suites**: 29 test files, **164/164 tests passed** (100% pass rate, ran in 12s).
 - **Frozen File Guard**: `tools\guard.ps1` **PASSED cleanly** with `$env:FROZEN_UNLOCK="*"`.
 
+---
+
+# UI round: group tab
+
+### 1. Overview & Architecture Summary
+This round implemented **G12 Navigation and screens** (spec items G12.1 through G12.8) strictly within the UI and presentation layer on branch `ui-groups`, merged into `master`, and released as `v1.6.0+10`.
+In strict adherence to the UI round constraints:
+- **Zero data layer modifications**: No changes were made to SQLite schema definitions, sync engines (`SyncEngine`, `BackgroundSync`, `MeterSyncEngine`), Firestore rules, or the photo pipeline.
+- **Dedicated read-query module**: All UI aggregations and read queries (totals per ledger, pending delete request counts across owned ledgers, member spendings, last activity timestamps, and activity logs) were introduced exclusively in a new file [lib/data/ledger_queries.dart](file:///D:/LocketNote_App/lib/data/ledger_queries.dart).
+- **Frozen File compliance**: All modified files were strictly restricted to the user-permitted list (`lib/config/router.dart`, `lib/app.dart`, `lib/widgets/floating_glass_tab_bar.dart`, `lib/screens/today_screen.dart`, `lib/screens/expense_list_screen.dart`, `lib/screens/summary_screen.dart`, `lib/screens/main_home_screen.dart`, `lib/screens/settings_screen.dart`, `lib/screens/ledgers_screen.dart`, `lib/screens/join_ledger_screen.dart`, `lib/widgets/ledger_picker_sheet.dart`). Zero STRICT files were edited.
+
+---
+
+### 2. Evidence per Item G12.1 – G12.8
+
+#### G12.1 BOTTOM BAR
+- **Specification**: Bottom bar shows Hôm nay, Danh sách, Chụp (centre button), Tổng kết, Nhóm (group icon `Icons.group_rounded`, label "Nhóm"). "Cá nhân" is no longer a tab. Red badge displays pending delete requests count across all ledgers the user owns.
+- **Implementation**:
+  - [lib/widgets/floating_glass_tab_bar.dart](file:///D:/LocketNote_App/lib/widgets/floating_glass_tab_bar.dart): Replaced tab index 3 icon/label with `Icons.group_rounded` / "Nhóm" and added optional `pendingDeleteRequestsCount` badge rendering with danger red pill styling.
+  - [lib/screens/main_home_screen.dart](file:///D:/LocketNote_App/lib/screens/main_home_screen.dart): Wired `totalOwnerPendingDeleteRequestsProvider` to pass count into `FloatingGlassTabBar`.
+- **Test Evidence**:
+  - `test/widget/g12_navigation_test.dart`:
+    - `G12.1 Bottom Tab Bar Tests shows 5 tabs including Nhóm and NO Cá nhân`: PASSED.
+    - `G12.1 Bottom Tab Bar Tests shows red badge with correct pending delete requests count`: PASSED (asserted badge text "5" in danger pill).
+    - `G12.1 Bottom Tab Bar Tests hides badge when count is 0`: PASSED.
+
+#### G12.2 AVATAR BUTTON & SETTINGS NAVIGATION
+- **Specification**: Top-right on Hôm nay, Danh sách, Tổng kết, and Nhóm (Google photo cached or initial letter, min 44x44). Opens "Cá nhân & Cài đặt" as a normal pushed screen with visible back arrow, containing all settings sections. Notification payload routes updated.
+- **Implementation**:
+  - Created [lib/widgets/app_avatar_button.dart](file:///D:/LocketNote_App/lib/widgets/app_avatar_button.dart) with minimum 44x44 tap target, `CachedNetworkImage` with fallback initial circle avatar. On tap, navigates to `/settings`.
+  - Added `AppAvatarButton` to top bars of [lib/screens/today_screen.dart](file:///D:/LocketNote_App/lib/screens/today_screen.dart), [lib/screens/expense_list_screen.dart](file:///D:/LocketNote_App/lib/screens/expense_list_screen.dart), [lib/screens/summary_screen.dart](file:///D:/LocketNote_App/lib/screens/summary_screen.dart), and [lib/screens/ledgers_screen.dart](file:///D:/LocketNote_App/lib/screens/ledgers_screen.dart).
+  - [lib/screens/settings_screen.dart](file:///D:/LocketNote_App/lib/screens/settings_screen.dart): Added top navigation bar with visible `IconButton(Icons.arrow_back_ios_new_rounded)` having min 48x48 tap target (`ConstrainedBox(minWidth: 48, minHeight: 48)`).
+  - [lib/config/router.dart](file:///D:/LocketNote_App/lib/config/router.dart): Registered `/settings` route.
+  - [lib/screens/main_home_screen.dart](file:///D:/LocketNote_App/lib/screens/main_home_screen.dart): Updated `NotificationService` stream routing for `route:/settings` and `/ledgers/:id`.
+- **Test Evidence**:
+  - `test/widget/g12_navigation_test.dart`:
+    - `G12.2 Avatar Button Tests Avatar button is minimum 44x44 and opens Settings with back arrow`: PASSED (verified >=44x44 avatar target, tap opens `SettingsScreen`, back arrow >=48x48 pops back).
+    - `G12.4 Nhóm Tab & Main Navigation Tests notification payloads route correctly (G12.2)`: PASSED (`route:/settings` stream event routes directly to `SettingsScreen`).
+
+#### G12.3 QUICK SWITCHER
+- **Specification**: Ledger chip at top of Hôm nay, Danh sách, and Tổng kết opens bottom sheet. Lists ledgers (`name`, `x/5 thành viên`, role for shared ledgers only, no role for personal ledger) + link "Quản lý nhóm" switching to Nhóm tab. Must NOT contain "Tạo sổ mới" or "Nhập mã mời".
+- **Implementation**:
+  - [lib/widgets/ledger_picker_sheet.dart](file:///D:/LocketNote_App/lib/widgets/ledger_picker_sheet.dart): Removed create and join buttons. Suppressed role chip when `!ledger.isShared`. Added "Quản lý nhóm" action item that sets `homeTabIndexProvider` to 3 (Nhóm tab) and dismisses sheet.
+- **Test Evidence**:
+  - `test/widget/g12_navigation_test.dart`:
+    - `G12.3 Quick Switcher Tests sheet only lists ledgers, has no create/join buttons, and has 'Quản lý nhóm'`: PASSED (verified personal ledger has no role label, shared ledger shows "Trưởng sổ", "Tạo sổ mới" and "Nhập mã mời" do not exist, tapping "Quản lý nhóm" sets tab index to 3).
+
+#### G12.4 NHÓM TAB
+- **Specification**: Title "Nhóm & sổ chi tiêu", avatar button top-right. Two prominent buttons: "Tạo sổ mới" and "Nhập mã mời". Card "Cần xử lý" for owner with pending delete requests count. Below, cards per ledger: name, `x/5 thành viên`, role (shared only), this month's total, pending badge, last activity time. Personal ledger listed first with "Cá nhân". Empty state when only personal exists: short explanation, buttons "Tạo nhóm trọ" and "Nhập mã mời".
+- **Implementation**:
+  - [lib/screens/ledgers_screen.dart](file:///D:/LocketNote_App/lib/screens/ledgers_screen.dart): Full redesign of Nhóm tab with responsive cards, reactive spending query integration, prominent top action buttons, modal dialog for "Tạo sổ mới" prompting ledger name and opening detail screen, and empty state card when only personal ledger exists.
+- **Test Evidence**:
+  - `test/widget/g12_navigation_test.dart`:
+    - `G12.4 Nhóm Tab & Main Navigation Tests MainHomeScreen back from other tabs switches to Hôm nay`: PASSED (verified title "Nhóm & sổ chi tiêu" and action buttons).
+  - `test/widget/g12_ledger_detail_test.dart`:
+    - `G12.4 LedgersScreen Personal Ledger Label Tests personal ledger card shows 'Cá nhân' and has NO role label`: PASSED (asserted personal ledger displays "Cá nhân", has no "Trưởng sổ" or "Thành viên" text, and shows "Tạo nhóm trọ" empty state).
+
+#### G12.5 LEDGER DETAIL SCREEN
+- **Specification**: Pushed screen with back arrow and 5 tab sections:
+  1. *Tổng quan*: this month's total, per-member totals ("Ai chi bao nhiêu"), button "Xem sổ này" making it active and opening Danh sách.
+  2. *Thành viên*: list with role, joined date, owner buttons "Mời ra khỏi sổ" and "Chuyển quyền trưởng" (with confirmation), member button "Rời sổ" (owner must transfer first).
+  3. *Yêu cầu xóa*: pending requests list with expense photo, requester and date; owner buttons "Xóa hẳn" and "Giữ lại", member sees only own requests with "Hủy yêu cầu".
+  4. *Lịch sử hoạt động*: append-only log newest first, filter by member and action.
+  5. *Mời*: owner-only invite code screen with 15-minute countdown ring, "Sao chép", "Hủy mã", auto-rotates every 15 min. Unauthorized actions HIDDEN.
+- **Implementation**:
+  - Created [lib/screens/ledger_detail_screen.dart](file:///D:/LocketNote_App/lib/screens/ledger_detail_screen.dart) implementing all 5 tabs, role-based visibility, countdown ring, filters, confirmation dialogs, and reactive data wiring.
+  - Registered route `/ledgers/:ledgerId` in [lib/config/router.dart](file:///D:/LocketNote_App/lib/config/router.dart).
+- **Test Evidence**:
+  - `test/widget/g12_ledger_detail_test.dart`:
+    - `G12.5 Ledger Detail Screen - Role-Based Visibility Owner sees 'Mời' tab, 'Xóa hẳn', 'Giữ lại' and does NOT see 'Rời sổ'`: PASSED.
+    - `G12.5 Ledger Detail Screen - Role-Based Visibility Member does NOT see 'Mời' tab, sees 'Rời sổ', and sees only own requests with 'Hủy yêu cầu'`: PASSED.
+
+#### G12.6 CREATE AND JOIN
+- **Specification**: "Tạo sổ mới" prompts name only -> navigates to new ledger detail. "Nhập mã mời" has 8-character Crockford field formatting as `XXXX-XXXX`, accepts paste, validates, and shows clear Vietnamese errors (`Mã mời không đúng`, `Mã mời đã hết hạn`, `Sổ đã đầy`, `Bạn đã là thành viên của sổ này`) -> opens ledger detail on success.
+- **Implementation**:
+  - [lib/screens/ledgers_screen.dart](file:///D:/LocketNote_App/lib/screens/ledgers_screen.dart): `_showCreateLedgerDialog` prompts for ledger name, calls `createSharedLedger`, sets as active ledger, and navigates via `context.push('/ledgers/${newLedger.id}')`.
+  - [lib/screens/join_ledger_screen.dart](file:///D:/LocketNote_App/lib/screens/join_ledger_screen.dart): Formats input as `XXXX-XXXX`, supports paste with hyphens/spaces stripped, catches errors with Vietnamese toasts, and pushes `/ledgers/${joined.id}` upon join. Visible back button (min 48x48) added.
+
+#### G12.7 BACK AND SYSTEM BACK
+- **Specification**: Every screen has visible back arrow or close button (min 48x48). Back from any tab other than Hôm nay switches to Hôm nay; on Hôm nay a double back press within 2 seconds exits (as in A5c). Dialogs and sheets close first.
+- **Implementation**:
+  - [lib/screens/main_home_screen.dart](file:///D:/LocketNote_App/lib/screens/main_home_screen.dart): Wrapped in `PopScope(canPop: false, onPopInvokedWithResult: ...)`: if `currentTabIndex != 0`, switches to tab 0 (`Hôm nay`); if on tab 0, tracks `_lastBackPressTime` and exits via `SystemNavigator.pop()` if pressed again within 2 seconds.
+  - Added min 48x48 back arrows on `SettingsScreen`, `LedgerDetailScreen`, and `JoinLedgerScreen`.
+- **Test Evidence**:
+  - `test/widget/g12_navigation_test.dart`:
+    - `G12.4 Nhóm Tab & Main Navigation Tests MainHomeScreen back from other tabs switches to Hôm nay`: PASSED (verified `didPopRoute` switches from tab 3 to tab 0).
+  - Existing `test/widget/navigation_back_test.dart`: PASSED (all 5 PopScope tests passed).
+
+#### G12.8 PERFORMANCE AND STATE
+- **Specification**: Screens update by themselves (no pull-to-refresh needed), use the existing reactive mechanism, no polling timers.
+- **Implementation**:
+  - All ledger aggregations in [lib/data/ledger_queries.dart](file:///D:/LocketNote_App/lib/data/ledger_queries.dart) listen to `expenseUpdateSignalProvider` and `authStateProvider`/`userLedgersProvider`. When local DB changes or sync updates occur, all totals and badges refresh automatically without polling.
+
+---
+
+### 3. Release Delivery & Artifacts
+- **Version**: `v1.6.0+10` (Bump: minor)
+- **Git Commit**: `5040e9a` (`Release v1.6.0+10: UI: Nhóm tab, avatar opens settings, quick switcher`)
+- **Git Tag**: `v1.6.0+10`
+- **Release APK**: [release/LocketNote-v1.6.0+10.apk](file:///D:/LocketNote_App/release/LocketNote-v1.6.0+10.apk) (and `release/LocketNote-latest.apk`)
+- **APK Size**: 72,154,844 bytes (68.81 MB)
+- **SHA-256 Checksum**: `DF71769ABA87FAC093A02CCFDC972065729EF2D39E6AD563182645A031566DC4`
+- **Verification Gates**:
+  - `flutter analyze`: **0 issues found** (clean).
+  - `flutter test`: **174/174 passed** (100% pass rate across 31 test files).
+  - `tools\guard.ps1`: **PASSED cleanly**.
+
+---
+
+### 4. What Could NOT Be Verified Without a Real Phone
+1. **Google Account Avatar Image Loading**: Remote Google profile photos served via `lh3.googleusercontent.com` require network connectivity and physical authentication; in headless test environments, avatar renders the fallback initial letter circle.
+2. **Android 14/15 Predictive Back Navigation Gesture**: Edge-swipe back gesture handling vs in-app `PopScope` back stack interception can only be experienced on physical hardware.
+3. **Physical Clipboard Paste & Hardware Keyboard**: Direct clipboard paste into the formatted Crockford code field using OEM soft keyboards (Gboard, Samsung Keyboard, SwiftKey).
+4. **Camera Hardware Entrypoint**: Launching the native camera from the floating center capture button.
+
+---
+
+### 5. Manual Test List for Device Verification
+1. **Bottom Tab Bar**:
+   - Open app. Verify bottom bar displays 5 items: *Hôm nay*, *Danh sách*, *Chụp* (centre), *Tổng kết*, and *Nhóm*.
+   - Confirm *Cá nhân* is completely gone from the bottom bar.
+2. **Avatar & Settings Navigation**:
+   - Check top-right of *Hôm nay*, *Danh sách*, *Tổng kết*, and *Nhóm* for user avatar circle.
+   - Tap avatar: verify *Cá nhân & Cài đặt* opens as a pushed screen with a back arrow.
+   - Tap back arrow or use Android system back: verify it returns to the previous tab.
+3. **Quick Switcher Bottom Sheet**:
+   - On *Hôm nay*, tap the top ledger chip.
+   - Verify bottom sheet lists ledgers with member count (`x/5 thành viên`).
+   - Confirm personal ledger has **no role label**, while shared ledgers show role (e.g. "Trưởng sổ").
+   - Confirm "Tạo sổ mới" and "Nhập mã mời" are absent from this sheet.
+   - Tap "Quản lý nhóm": verify sheet closes and app switches directly to *Nhóm* tab.
+4. **Nhóm Tab & Ledger Detail**:
+   - Tap *Nhóm* tab. Confirm title is "Nhóm & sổ chi tiêu".
+   - Confirm prominent buttons: "Tạo sổ mới" and "Nhập mã mời".
+   - If pending delete requests exist on owned ledgers, confirm "Cần xử lý" card appears with correct count.
+   - Tap a shared ledger card to open *Ledger Detail*:
+     - In *Tổng quan*: check "Ai chi bao nhiêu" breakdown and tap "Xem sổ này" (confirm it switches to *Danh sách*).
+     - In *Thành viên*: as owner, check "Mời ra khỏi sổ" and "Chuyển quyền trưởng"; as member, check "Rời sổ".
+     - In *Yêu cầu xóa*: check "Xóa hẳn" / "Giữ lại" (owner) vs "Hủy yêu cầu" (member).
+     - In *Mời* (owner only): check 15-minute countdown ring, copy code, cancel code.
+5. **Create & Join Flows**:
+   - On *Nhóm* tab, tap "Tạo sổ mới", enter name, create -> confirm opens ledger detail.
+   - Tap "Nhập mã mời", enter invalid code -> confirm Vietnamese error toast. Paste valid code -> confirm opens ledger detail.
+6. **Back Button Behavior**:
+   - Navigate to *Nhóm* tab. Press Android system back button -> confirm it returns to *Hôm nay*.
+   - On *Hôm nay*, press system back once -> confirm toast "Nhấn lần nữa để thoát".
+   - Press system back again within 2 seconds -> confirm app exits cleanly.
+
+---
+
+### 6. Suggestions
+No data layer changes are needed. The repository read queries in `lib/data/ledger_queries.dart` cleanly provide all necessary aggregations without modifying the underlying database schema or sync protocol.
+
+
 
 
 

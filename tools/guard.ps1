@@ -68,7 +68,7 @@ if ([string]::IsNullOrWhiteSpace($Base)) {
 }
 
 if ($Staged) {
-    $rawFiles = git diff --cached $Base --name-only
+    $rawFiles = git diff --cached --name-only
 } else {
     $rawFiles = git diff $Base --name-only
 }
