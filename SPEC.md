@@ -138,7 +138,7 @@ PART 4. LOGIC DETAILS
   Retry/backoff: automatic retry after 1, 5, 15, 60 minutes by retryCount; after 5 failures stay "failed" until the user taps "Thử lại". Respect the "Chỉ đồng bộ khi dùng Wi-Fi" setting.
   Errors: network timeout 30s for upload, 15s for Firestore. Distinguish "no connection" (leave as pending, no retryCount increase) from real errors (imgBB 4xx/5xx, permission denied).
 4.6 Conflict rule: last-write-wins by updatedAt. Only the owner uses the data, so this is enough.
-4.7 Validation: title not empty; amount > 0; takenAt not more than 1 day in the future; note trimmed.
+4.7 Validation: title not empty; amount > 0; takenAt <= now (không được ở tương lai, dung sai lệch đồng hồ tối đa 5 phút trên Firestore: takenAt <= request.time + 5m); note trimmed.
 4.8 Summary calculations (local SQL queries, not loading everything into memory): total per month, total per day, total per category, top 3 expenses, comparison with the previous month (percent, handle previous = 0 by showing no percent). Budget progress = total / budget, capped visually at 100%, turns warning color at 80% and danger color at 100%.
 4.9 CSV export: columns "Ngày giờ, Tên món, Số tiền, Danh mục, Địa điểm, Ghi chú, Link ảnh"; UTF-8 WITH BOM so Excel shows Vietnamese correctly; file saved to the temp dir and shared with share_plus.
 4.10 Pagination: the list loads one month at a time, 50 rows per page (lazy loading with ListView.builder). Thumbnails use Image.file with cacheWidth set to 2x the displayed size. Never decode full-size photos in list screens.

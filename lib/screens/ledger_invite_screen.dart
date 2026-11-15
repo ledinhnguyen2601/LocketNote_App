@@ -112,6 +112,8 @@ class _LedgerInviteScreenState extends ConsumerState<LedgerInviteScreen> {
         AppToast.showInfo(context, 'Đã hủy mã mời');
         context.pop();
       }
+    } else if (mounted) {
+      context.pop();
     }
   }
 
@@ -311,29 +313,27 @@ class _LedgerInviteScreenState extends ConsumerState<LedgerInviteScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                                  side: BorderSide(
+                                    color: (isDark ? AppColors.darkDanger : AppColors.lightDanger).withValues(alpha: 0.5),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 13),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                                side: BorderSide(
-                                  color: isDark ? Colors.white24 : Colors.black12,
+                                onPressed: _cancelCode,
+                                icon: const Icon(Icons.cancel_outlined, size: 18),
+                                label: const Text(
+                                  'Hủy mã',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
                                 ),
                               ),
-                              onPressed: _generateCode,
-                              icon: const Icon(Icons.refresh_rounded, size: 18),
-                              label: const Text('Mã mới'),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            foregroundColor: isDark ? AppColors.darkDanger : AppColors.lightDanger,
-                          ),
-                          onPressed: _cancelCode,
-                          child: const Text('Hủy mã mời này'),
                         ),
                       ],
                     ],

@@ -285,13 +285,22 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
                                     color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
                                   ),
                                 ),
-                                if (exp.lastError != null)
+                                if (exp.lastError != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Đường dẫn: ledgers/${exp.ledgerId ?? "personal"}/expenses/${exp.id} (${exp.deleted ? "Xóa" : "Ghi dữ liệu"})',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
                                   Text(
                                     'Lỗi: ${exp.lastError} (Thử lần ${exp.retryCount})',
                                     style: AppTextStyles.caption.copyWith(
                                       color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
                                     ),
                                   ),
+                                ],
                               ],
                             ),
                             trailing: SyncBadge(state: SyncBadgeState.fromString(exp.syncStatus)),

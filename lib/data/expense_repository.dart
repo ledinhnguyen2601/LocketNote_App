@@ -10,9 +10,22 @@ import '../utils/date_format.dart';
 import 'expense_providers.dart';
 import 'local_db.dart';
 
+class SyncDiagnosticsCounts {
+  final int pendingCount;
+  final int failedCount;
+  final String? lastSyncError;
+
+  const SyncDiagnosticsCounts({
+    required this.pendingCount,
+    required this.failedCount,
+    this.lastSyncError,
+  });
+}
+
 class ExpenseRepository {
   final String? _defaultUid;
   final String? _activeLedgerId;
+  final Database? mockDb;
 
   static final StreamController<void> _changesController = StreamController<void>.broadcast();
 
@@ -26,11 +39,11 @@ class ExpenseRepository {
     }
   }
 
-  ExpenseRepository({String? uid, String? ledgerId})
+  ExpenseRepository({String? uid, String? ledgerId, this.mockDb})
       : _defaultUid = uid,
         _activeLedgerId = ledgerId;
 
-  Future<Database> get _db async => await LocalDb.database;
+  Future<Database> get _db async => mockDb ?? await LocalDb.database;
 
   void _applyLedgerOrOwnerFilter({
     required StringBuffer whereClause,
@@ -57,6 +70,10 @@ class ExpenseRepository {
 
   /// Inserts a new expense record locally with syncStatus = 'pending'.
   Future<void> insert(Expense expense) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    if (expense.takenAt > now) {
+      throw ArgumentError('Không thể chọn thời điểm trong tương lai');
+    }
     final db = await _db;
     final effectiveLedgerId = expense.ledgerId ?? _activeLedgerId;
     final toInsert = expense.copyWith(
@@ -75,9 +92,13 @@ class ExpenseRepository {
 
   /// Updates an existing expense record locally.
   Future<void> update(Expense expense) async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    if (expense.takenAt > now) {
+      throw ArgumentError('Không thể chọn thời điểm trong tương lai');
+    }
     final db = await _db;
     final updated = expense.copyWith(
-      updatedAt: DateTime.now().toUtc().millisecondsSinceEpoch,
+      updatedAt: now,
       syncStatus: 'pending',
     );
     await db.update(
@@ -611,6 +632,64 @@ class ExpenseRepository {
       map[key] = (row['total'] as num?)?.toInt() ?? 0;
     }
     return map;
+  }
+
+  /// Queries aggregate pending/syncing count, failed count, and newest failed error
+  /// across ALL ledgers the user belongs to (without 5-item limit) (R2, R3).
+  Future<SyncDiagnosticsCounts> getSyncDiagnosticsCounts({required String uid}) async {
+    final db = await _db;
+
+    // 1. Find all ledgers the user belongs to
+    final ledgerRows = await db.query(LocalDb.tableLedgers);
+    final userLedgerIds = <String>{'personal_$uid'};
+
+    for (final row in ledgerRows) {
+      final ownerUid = row['ownerUid'] as String?;
+      final type = row['type'] as String?;
+      final ledgerId = row['id'] as String;
+      if (ownerUid == uid) {
+        userLedgerIds.add(ledgerId);
+      } else if (type == 'shared') {
+        final membersJson = row['membersJson'] as String?;
+        if (membersJson != null && membersJson.contains(uid)) {
+          userLedgerIds.add(ledgerId);
+        }
+      }
+    }
+
+    final placeholders = List.filled(userLedgerIds.length, '?').join(', ');
+    final whereScope = '(ownerUid = ? OR ownerUid IS NULL OR ledgerId IN ($placeholders))';
+    final argsScope = [uid, ...userLedgerIds];
+
+    // 2. Query pending / syncing count
+    final pendingResult = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM ${LocalDb.tableExpenses} WHERE syncStatus IN ("pending", "syncing") AND $whereScope',
+      argsScope,
+    );
+    final pendingCount = Sqflite.firstIntValue(pendingResult) ?? 0;
+
+    // 3. Query failed count
+    final failedResult = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM ${LocalDb.tableExpenses} WHERE syncStatus = "failed" AND $whereScope',
+      argsScope,
+    );
+    final failedCount = Sqflite.firstIntValue(failedResult) ?? 0;
+
+    // 4. Query newest failed record's lastError
+    String? lastError;
+    final failedRows = await db.rawQuery(
+      'SELECT lastError FROM ${LocalDb.tableExpenses} WHERE syncStatus = "failed" AND lastError IS NOT NULL AND $whereScope ORDER BY updatedAt DESC LIMIT 1',
+      argsScope,
+    );
+    if (failedRows.isNotEmpty) {
+      lastError = failedRows.first['lastError'] as String?;
+    }
+
+    return SyncDiagnosticsCounts(
+      pendingCount: pendingCount,
+      failedCount: failedCount,
+      lastSyncError: lastError,
+    );
   }
 
   /// Fetches all expenses currently in 'failed' or 'pending' state.

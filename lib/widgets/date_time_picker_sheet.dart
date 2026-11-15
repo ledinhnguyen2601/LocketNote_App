@@ -48,7 +48,12 @@ class _DateTimePickerSheetState extends State<DateTimePickerSheet> {
   @override
   void initState() {
     super.initState();
-    _maxDate = widget.maximumDate ?? DateTime.now().add(const Duration(days: 1));
+    final now = DateTime.now();
+    DateTime max = widget.maximumDate ?? now;
+    if (max.isAfter(now)) {
+      max = now;
+    }
+    _maxDate = max;
     _minDate = widget.minimumDate ?? DateTime(2020);
 
     DateTime initial = widget.initialDateTime;

@@ -1,8 +1,56 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/activity_log.dart';
 import '../models/expense.dart';
+import '../models/ledger.dart';
+
+class SyncException implements Exception {
+  final String path;
+  final String operation;
+  final String code;
+  final String message;
+  final List<String> fieldNames;
+
+  const SyncException({
+    required this.path,
+    required this.operation,
+    required this.code,
+    required this.message,
+    this.fieldNames = const [],
+  });
+
+  @override
+  String toString() => '[$code] $path ($operation): $message';
+}
+
+class LedgerAccessStatus {
+  final String ledgerId;
+  final bool hasLedgerAccess;
+  final bool hasExpenseAccess;
+  final String? ledgerError;
+  final String? expenseError;
+
+  const LedgerAccessStatus({
+    required this.ledgerId,
+    required this.hasLedgerAccess,
+    required this.hasExpenseAccess,
+    this.ledgerError,
+    this.expenseError,
+  });
+
+  bool get isSuccess => hasLedgerAccess && hasExpenseAccess;
+
+  String get summary {
+    if (isSuccess) return 'Quyền sổ & khoản chi: Hợp lệ';
+    if (!hasLedgerAccess && !hasExpenseAccess) {
+      return 'Không có quyền truy cập sổ và khoản chi: ${ledgerError ?? expenseError}';
+    }
+    if (!hasLedgerAccess) return 'Lỗi truy cập sổ: $ledgerError';
+    return 'Lỗi truy cập khoản chi: $expenseError';
+  }
+}
 
 class FirestoreService {
   final FirebaseFirestore? _firestore;
@@ -38,6 +86,98 @@ class FirestoreService {
     return _firestore ?? FirebaseFirestore.instance;
   }
 
+  /// Ensures that the parent ledger document exists in Firestore (R2).
+  /// If it does not exist, writes the ledger document.
+  Future<void> ensureLedgerExists(Ledger ledger) async {
+    final fs = _instance;
+    if (fs == null) return;
+
+    final docRef = fs.collection('ledgers').doc(ledger.id);
+    try {
+      final docSnap = await docRef.get().timeout(const Duration(seconds: 15));
+      if (docSnap.exists) {
+        return;
+      }
+    } catch (_) {
+      // If reading fails or doc does not exist, proceed to create/set
+    }
+
+    final data = ledger.toFirestoreMap();
+    final path = 'ledgers/${ledger.id}';
+    final op = 'set';
+    final fieldNames = data.keys.toList();
+
+    try {
+      await docRef.set(data, SetOptions(merge: true)).timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('Hết thời gian tạo sổ trên Firestore (15s)'),
+      );
+    } on FirebaseException catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: ${fieldNames.join(", ")}');
+      throw SyncException(
+        path: path,
+        operation: op,
+        code: e.code,
+        message: e.message ?? e.toString(),
+        fieldNames: fieldNames,
+      );
+    } catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: unknown, fields: ${fieldNames.join(", ")}');
+      rethrow;
+    }
+  }
+
+  /// Read-only check method checking ledger document and first expense access (R2).
+  Future<LedgerAccessStatus> checkLedgerAccess(String ledgerId) async {
+    final fs = _instance;
+    if (fs == null) {
+      return LedgerAccessStatus(
+        ledgerId: ledgerId,
+        hasLedgerAccess: true,
+        hasExpenseAccess: true,
+      );
+    }
+
+    bool hasLedger = false;
+    String? ledgerErr;
+    try {
+      final docSnap = await fs.collection('ledgers').doc(ledgerId).get().timeout(const Duration(seconds: 10));
+      if (docSnap.exists) {
+        hasLedger = true;
+      } else {
+        hasLedger = false;
+        ledgerErr = 'Sổ không tồn tại trên Firestore';
+      }
+    } on FirebaseException catch (e) {
+      hasLedger = false;
+      ledgerErr = '[${e.code}] ${e.message ?? e.toString()}';
+    } catch (e) {
+      hasLedger = false;
+      ledgerErr = e.toString();
+    }
+
+    bool hasExpense = false;
+    String? expenseErr;
+    try {
+      await fs.collection('ledgers').doc(ledgerId).collection('expenses').limit(1).get().timeout(const Duration(seconds: 10));
+      hasExpense = true;
+    } on FirebaseException catch (e) {
+      hasExpense = false;
+      expenseErr = '[${e.code}] ${e.message ?? e.toString()}';
+    } catch (e) {
+      hasExpense = false;
+      expenseErr = e.toString();
+    }
+
+    return LedgerAccessStatus(
+      ledgerId: ledgerId,
+      hasLedgerAccess: hasLedger,
+      hasExpenseAccess: hasExpense,
+      ledgerError: ledgerErr,
+      expenseError: expenseErr,
+    );
+  }
+
   /// Writes an expense to locketnote_users/{uid}/expenses/{id} with set(merge) (Part 4.5 & 5.3).
   Future<void> saveExpense(String uid, Expense expense) async {
     final fs = _instance;
@@ -49,11 +189,28 @@ class FirestoreService {
     final docRef = fs.collection('locketnote_users').doc(uid).collection('expenses').doc(expense.id);
     final data = expense.toFirestoreMap();
     data['syncedAt'] = FieldValue.serverTimestamp();
+    final path = 'locketnote_users/$uid/expenses/${expense.id}';
+    final op = 'set(merge: true)';
+    final fieldNames = data.keys.toList();
 
-    await docRef.set(data, SetOptions(merge: true)).timeout(
-      const Duration(seconds: 15),
-      onTimeout: () => throw Exception('Hết thời gian lưu Firestore (15s)'),
-    );
+    try {
+      await docRef.set(data, SetOptions(merge: true)).timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('Hết thời gian lưu Firestore (15s)'),
+      );
+    } on FirebaseException catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: ${fieldNames.join(", ")}');
+      throw SyncException(
+        path: path,
+        operation: op,
+        code: e.code,
+        message: e.message ?? e.toString(),
+        fieldNames: fieldNames,
+      );
+    } catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: unknown, fields: ${fieldNames.join(", ")}');
+      rethrow;
+    }
   }
 
   /// Deletes an expense from locketnote_users/{uid}/expenses/{id} (Part 4.5 & 5.3).
@@ -61,11 +218,22 @@ class FirestoreService {
     final fs = _instance;
     if (fs == null) return;
 
+    final path = 'locketnote_users/$uid/expenses/$expenseId';
+    final op = 'delete';
+
     try {
       final docRef = fs.collection('locketnote_users').doc(uid).collection('expenses').doc(expenseId);
       await docRef.delete().timeout(
         const Duration(seconds: 15),
         onTimeout: () => throw Exception('Hết thời gian xóa Firestore (15s)'),
+      );
+    } on FirebaseException catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: none');
+      throw SyncException(
+        path: path,
+        operation: op,
+        code: e.code,
+        message: e.message ?? e.toString(),
       );
     } catch (e) {
       debugPrint('Firestore delete error (ignored if not found): $e');
@@ -88,17 +256,37 @@ class FirestoreService {
 
     final data = expense.toFirestoreMap();
     data['syncedAt'] = FieldValue.serverTimestamp();
+    final path = 'ledgers/$ledgerId/expenses/${expense.id}';
+    final op = 'set(merge: true)';
+    final fieldNames = data.keys.toList();
 
-    await docRef.set(data, SetOptions(merge: true)).timeout(
-      const Duration(seconds: 15),
-      onTimeout: () => throw Exception('Hết thời gian lưu Firestore (15s)'),
-    );
+    try {
+      await docRef.set(data, SetOptions(merge: true)).timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => throw Exception('Hết thời gian lưu Firestore (15s)'),
+      );
+    } on FirebaseException catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: ${fieldNames.join(", ")}');
+      throw SyncException(
+        path: path,
+        operation: op,
+        code: e.code,
+        message: e.message ?? e.toString(),
+        fieldNames: fieldNames,
+      );
+    } catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: unknown, fields: ${fieldNames.join(", ")}');
+      rethrow;
+    }
   }
 
   /// Deletes an expense from ledgers/{ledgerId}/expenses/{expenseId} (G6, G7).
   Future<void> deleteExpenseFromLedger(String ledgerId, String expenseId) async {
     final fs = _instance;
     if (fs == null) return;
+
+    final path = 'ledgers/$ledgerId/expenses/$expenseId';
+    final op = 'delete';
 
     try {
       final docRef = fs
@@ -109,6 +297,14 @@ class FirestoreService {
       await docRef.delete().timeout(
         const Duration(seconds: 15),
         onTimeout: () => throw Exception('Hết thời gian xóa Firestore (15s)'),
+      );
+    } on FirebaseException catch (e) {
+      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: none');
+      throw SyncException(
+        path: path,
+        operation: op,
+        code: e.code,
+        message: e.message ?? e.toString(),
       );
     } catch (e) {
       debugPrint('Firestore delete error on ledger $ledgerId (ignored if not found): $e');
@@ -255,3 +451,5 @@ class FirestoreService {
     return restored;
   }
 }
+
+final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());

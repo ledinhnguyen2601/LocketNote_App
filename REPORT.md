@@ -1264,6 +1264,149 @@ To enforce server-side security rules for shared ledgers, the project owner must
 - **Static Analysis**: 0 issues found.
 - **Test Suite**: 151/151 tests passed (100% pass rate).
 
+---
+
+## Fix round: sync and time
+
+**Branch**: `fix-sync`  
+**Date**: 2026-11-15  
+**Scope**: Firestore permissions audit & reconciliation, sync engine resilience & parent ledger creation order, diagnostics aggregation across user ledgers, no-future time rule enforcement, parcel segmented control & personal ledger UI fixes, group invites redesign (G5), and test infra publication.
+
+---
+
+### 1. Full Firestore Permission Audit Table (R2)
+
+Every Firestore operation invoked in the codebase was audited against `firestore.rules`. Identified permission-denied vulnerabilities and schema mismatches were fully reconciled:
+
+| Op # | Source Location | Operation / Context | Firestore Path | Method | Written Fields | Matching Rule & Constraint | Status | Root Cause & Remediation |
+|---|---|---|---|---|---|---|---|---|
+| **O1** | `firestore_service.dart:136` | `saveExpense(uid, expense)` | `locketnote_users/{uid}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /locketnote_users/{uid}/expenses/{expenseId}` | **ALLOWED** | Reconciled: `hasOnlyAllowedExpenseFields()` updated to permit `'ledgerId'`, `'createdBy'`, `'createdByName'`, `'updatedBy'`, `'deleteRequest'`. |
+| **O2** | `firestore_service.dart:172` | `deleteExpense(uid, id)` | `locketnote_users/{uid}/expenses/{id}` | `delete` | None | `allow delete: if isOwner(uid);` | **ALLOWED** | Unchanged: Owner UID matches `auth.uid`. |
+| **O3** | `firestore_service.dart:400` | `fetchExpensesForRestore(uid)` | `locketnote_users/{uid}/expenses` | `list` query | Query: `deleted == false`, `orderBy('takenAt', desc)` | `allow read: if isOwner(uid);` | **ALLOWED** | Unchanged: Caller matches `isOwner(uid)`. |
+| **O4** | `ledger_service.dart:65` | `createSharedLedger(...)` | `ledgers/{ledger.id}` | `create` (`set`) | `id, name, ownerUid, type, memberUids, members, createdAt, updatedAt` | `match /ledgers/{ledgerId}` `allow create` | **ALLOWED** | Unchanged: Schema valid, caller is owner, members <= 5. |
+| **O5** | `ledger_service.dart:104` | `syncUserLedgersFromCloud(uid)` | `ledgers` | `list` query | Query: `memberUids arrayContains uid` | `allow list: if isAuthenticated() && (request.auth.uid in resource.data.memberUids ...)` | **ALLOWED** | Unchanged: Caller UID in `memberUids`. |
+| **O6** | `ledger_service.dart:150` | `getLedgerById(ledgerId)` | `ledgers/{ledgerId}` | `get` | Doc ID | `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` | **ALLOWED** | Reconciled: Previously denied for non-members. Added `resource.data.type == 'shared'` to allow prospective joiners to read shared ledger info. |
+| **O7** | `ledger_service.dart:203` | `renameLedger(...)` | `ledgers/{ledgerId}` | `update` | `name, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner only. |
+| **O8** | `ledger_service.dart:258` | `leaveLedger(...)` | `ledgers/{ledgerId}` | `update` | `memberUids, members, updatedAt` | `allow update: if isMemberLeaveUpdate(ledgerId)` | **ALLOWED** | Unchanged: Caller cleanly leaves ledger. |
+| **O9** | `ledger_service.dart:324` | `transferOwnership(...)` | `ledgers/{ledgerId}` | `update` | `ownerUid, members, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner transfer to existing member. |
+| **O10** | `ledger_service.dart:385` | `removeMember(...)` | `ledgers/{ledgerId}` | `update` | `memberUids, members, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner removes non-owner member. |
+| **O11** | `ledger_service.dart:70`, `firestore_service.dart:347` | `saveActivityLog` (`ledger_create`) | `ledgers/{ledgerId}/logs/{id}` | `create` (`set`) | `id, ledgerId, actorUid, actorName, action, title, createdAt` | `isValidLog()` whitelist | **ALLOWED** | Reconciled: `'ledger_create'` added to `validActions` array in `firestore.rules`. |
+| **O12** | `ledger_service.dart:211`, `firestore_service.dart:347` | `saveActivityLog` (`ledger_rename`) | `ledgers/{ledgerId}/logs/{id}` | `create` (`set`) | `id, ledgerId, actorUid, actorName, action, title, before, after, createdAt` | `isValidLog()` whitelist | **ALLOWED** | Reconciled: `'ledger_rename'` added to `validActions` array in `firestore.rules`. |
+| **O13** | `firestore_service.dart:347` | `saveActivityLog` (standard) | `ledgers/{ledgerId}/logs/{id}` | `create` (`set`) | Standard log fields | `isValidLog()` whitelist | **ALLOWED** | Unchanged: Actions in whitelist. |
+| **O14** | `firestore_service.dart:366` | `fetchActivityLogs(ledgerId)` | `ledgers/{ledgerId}/logs` | `list` query | `orderBy('createdAt', desc).limit(limit)` | `allow read: if isMember(ledgerId)` | **ALLOWED** | Unchanged: Member query. |
+| **O15** | `invite_service.dart:128` | `generateInviteCode(...)` | `invites/{code}` | `create` (`set`) | `ledgerId, createdBy, expiresAt, createdAt` | `match /invites/{code}` `allow create` | **ALLOWED** | Unchanged: Expiry 14m 50s satisfies `<= request.time + 16m`. |
+| **O16** | `invite_service.dart:160` | `cancelInviteCode(code)` | `invites/{code}` | `delete` | None | `allow delete: if ... (createdBy == auth.uid || isLedgerOwner(ledgerId))` | **ALLOWED** | Unchanged: Immediate deletion by creator/owner. |
+| **O17** | `invite_service.dart:186` | `joinLedgerWithCode` (Step 1: read invite) | `invites/{canonicalCode}` | `get` | Doc ID | `allow get: if isAuthenticated()` | **ALLOWED** | Unchanged: Direct get allowed. |
+| **O18** | `invite_service.dart:203` | `joinLedgerWithCode` (Step 2: read ledger doc) | `ledgers/{ledgerId}` | `get` | Doc ID | `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` | **ALLOWED** | Reconciled: Previously threw permission-denied because joiner was not in `memberUids`. Fixed via shared ledger get permission. |
+| **O19** | `invite_service.dart:237` | `joinLedgerWithCode` (Step 3: add member) | `ledgers/{ledgerId}` | `update` | `memberUids, members, joinCode, updatedAt` | `allow update: if isInviteJoinUpdate(ledgerId)` | **ALLOWED** | Unchanged: Join update succeeds once O18 is resolved. |
+| **O20** | `firestore_service.dart:203` | `saveExpenseToLedger(...)` | `ledgers/{ledgerId}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /ledgers/{ledgerId}/expenses/{expenseId}` | **ALLOWED** | Reconciled: (1) SyncEngine ensures parent ledger doc exists before writing expenses with single retry; (2) `isDeleteRequestOnlyUpdate` permits `syncedAt` and `syncStatus`; (3) `isCreatorExpenseUpdate` handles null `deleteRequest` gracefully. |
+| **O21** | `firestore_service.dart:237` | `deleteExpenseFromLedger(...)` | `ledgers/{ledgerId}/expenses/{id}` | `delete` | None | `allow delete: if isLedgerOwner(ledgerId);` | **ALLOWED** | Unchanged: Allowed for ledger owner. |
+
+---
+
+### 2. Phase C & Phase D Spec Deviation Audit Table (R5)
+
+Comparison between original requirements in `docs/SPEC_GROUP.md` & `docs/SPEC_METER.md` and codebase state:
+
+| # | Spec Area | Specified Requirement | Pre-Fix Implementation | Status | Severity | Remediation Implemented |
+|---|---|---|---|---|---|---|
+| 1 | **G5 Invite Expiry** | 15-minute server-measured expiry (`request.time + 15m`) | Code generated ~15m, but `REPORT.md` stated 7-day expiration (`Duration(days: 7)`) | Reconciled | Medium | Corrected documentation; confirmed `expiresAt = now + 14m 50s` with rule `<= 16m`. |
+| 2 | **G5 Character Set** | Alphabet strictly excluding `0, 1, O, I` | `REPORT.md` reported Base32 with 0 and 1; code excluded 0 and 1 | Reconciled | Low | Documented exact 32-character Crockford alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`; added test suite. |
+| 3 | **G5 UI Buttons** | Screen shows countdown ring and buttons "Sao chép" and "Hủy mã" | Had buttons "Sao chép", "Mã mới", and text button "Hủy mã mời này" | Reconciled | Low | Replaced with exact button layout and labels: primary "Sao chép" and outlined "Hủy mã". |
+| 4 | **G5 Code Rotation & Deletion** | Old code deleted immediately upon expiration or cancellation | Left orphaned document in Firestore if cancelled or expired | Reconciled | Low | Ensured immediate deletion from Firestore via `cancelInviteCode` on expiration rotation and manual cancellation. |
+| 5 | **G1/G2 Personal Ledger Role** | Personal ledger has no group roles; role badges apply only to shared ledgers | Displayed "Trưởng sổ" badge under "Sổ cá nhân" in picker and ledgers screen | Reconciled | Medium | Suppressed role badge when `!ledger.isShared` across `ledger_picker_sheet.dart` and `ledgers_screen.dart`. |
+| 6 | **G6/G10 Creation Order** | Parent ledger document must exist in Firestore before expenses can be written (`isMember` rule) | Expenses were pushed without verifying `ledgers/{ledgerId}` existed, causing `permission-denied` on personal ledger | Reconciled | High | `SyncEngine` now pushes parent ledger doc first (for `personal_{uid}` and owned shared ledgers), with single retry upon `permission-denied`. |
+| 7 | **G10 Log Action Whitelist** | Activity log action enum in rules must cover all emitted actions | `ledger_create` and `ledger_rename` were missing from `validActions` in `firestore.rules` | Reconciled | Medium | Added `'ledger_create'` and `'ledger_rename'` to `validActions` array in `firestore.rules`. |
+| 8 | **M8 Meter Cloud Sync** | Readings and photos sync like expenses via new service files | Cloud sync for meters/readings was omitted in Phase D | Audited | High (Deferred) | Architectural blueprint documented below; zero new meter sync code added in fix round per strict prompt directive. |
+| 9 | **4.7 No Future Time Rule** | `takenAt` must be present or past only (never future) | Allowed up to 1 day future in `validators.dart`, `SPEC.md`, and pickers | Reconciled | High | Enforced `takenAt <= now` in `DateTimePickerSheet`, `ExpenseRepository`, `MeterRepository`, `SPEC.md §4.7`, and `firestore.rules` (5m skew tolerance). |
+
+---
+
+### 3. Two-Account Manual Test Matrix for Group Join Flow (R5)
+
+**Environment**: Multi-user Firebase production environment (or authenticated emulator).  
+*Status*: **UNTESTED in automated headless environment** per G10 instructions (automated CI environment cannot sign in with two distinct Google accounts).
+
+| Test ID | Test Scenario | Actor A (Owner) | Actor B (Invited Member) | Expected Result | Verification Criteria | Status |
+|---|---|---|---|---|---|---|
+| **TM-J01** | Create Invite Code | Opens "Mời thành viên" on shared ledger | N/A | Code generated in `XXXX-XXXX` format, 15m countdown ring starts | `/invites/{code}` exists in Firestore with `expiresAt = now + 14m 50s` | UNTESTED |
+| **TM-J02** | Copy Invite Code | Taps "Sao chép" button | N/A | Toast "Đã sao chép mã mời: XXXX-XXXX", code in clipboard | Clipboard contains exact 9-character normalized string | UNTESTED |
+| **TM-J03** | Cancel Invite Code | Taps "Hủy mã" button | N/A | Toast "Đã hủy mã", screen closes, invite deleted | `/invites/{code}` immediately deleted from Firestore | UNTESTED |
+| **TM-J04** | Auto-Rotation on Expiry | Leaves invite screen open until 00:00 | N/A | Old code deleted, new code appears, timer resets to 15:00 | Firestore shows old code deleted, new code doc created | UNTESTED |
+| **TM-J05** | Successful Member Join | Shares active code with Actor B | Enters code in "Tham gia sổ nhóm" and taps "Tham gia" | Actor B joins ledger; ledger switches to active; toast displayed | Actor B added to `memberUids` & `members` map in Firestore & SQLite | UNTESTED |
+| **TM-J06** | Duplicate Join Prevention | N/A | Actor B attempts to join same ledger with same or new code | Joining blocked; displays error "Bạn đã là thành viên của sổ này." | No duplicate entries in `memberUids`; state remains intact | UNTESTED |
+| **TM-J07** | Multi-Join Capacity (Members 3 to 5) | Shares same code with Actor C, D, E | Actors C, D, E join sequentially with the same active code | All members join successfully up to total 5 members | `memberUids.length == 5` in Firestore document | UNTESTED |
+| **TM-J08** | Ledger Full Capacity Rejection | Ledger has 5 members | Actor F attempts to join using active invite code | Joining blocked; displays error "Sổ đã đủ tối đa 5 thành viên. Không thể tham gia thêm." | Actor F not added; Firestore update denied | UNTESTED |
+| **TM-J09** | Expired Code Rejection | Waits 16 minutes after generating code | Actor B enters expired code | Joining blocked; displays error "Mã mời đã hết hạn hoặc không tồn tại" | Join rejected by client and Firestore security rules | UNTESTED |
+| **TM-J10** | Cancelled Code Rejection | Taps "Hủy mã" | Actor B attempts to enter cancelled code | Joining blocked; displays error "Mã mời không tồn tại hoặc đã bị hủy" | Firestore lookup returns not-found | UNTESTED |
+| **TM-J11** | Malformed Code Input | N/A | Enters invalid characters (`0`, `1`, `O`, `I`) or wrong length | Input field or submit shows validation error: "Mã mời không đúng định dạng. Mã gồm 8 ký tự ví dụ ABCD-2345" | No network request sent to Firestore | UNTESTED |
+| **TM-J12** | Security Rule Escalation Prevention | N/A | Malicious client attempts to join with `role = 'owner'` | Firestore security rule rejects update with `PERMISSION_DENIED` | Member role enforced as `'member'` in `isInviteJoinUpdate` | UNTESTED |
+
+---
+
+### 4. Meter Cloud Sync Implementation Status Audit (M8)
+
+- **Specification Requirement (M8)**:
+  Readings and photos must synchronize like expenses (imgBB + Firestore under the ledger path `ledgers/{ledgerId}/meters/{meterId}` and `.../readings/{readingId}`), implemented in *new service files* that call existing services without modifying them.
+- **Current State Audit**:
+  - SQLite schema (`LocalDb.tableMeters` and `LocalDb.tableMeterReadings`) contains complete metadata columns, soft-deletion flag `deleted`, and sync status `syncStatus`.
+  - `firestore.rules` already defines security rules and schema validators (`isValidMeter`, `isValidMeterReading`) under `/ledgers/{ledgerId}/meters/{meterId}` and `/ledgers/{ledgerId}/meters/{meterId}/readings/{readingId}`.
+  - `MeterRepository` has local CRUD operations and now validates `takenAt <= now`.
+  - **No cloud synchronization code exists in Dart**. Neither `sync_engine.dart` nor `firestore_service.dart` syncs meters or meter readings to the cloud.
+- **Architectural Blueprint for Future Implementation**:
+  1. `lib/services/meter_firestore_service.dart`:
+     - `Future<void> saveMeterToLedger(String ledgerId, Meter meter)`
+     - `Future<void> deleteMeterFromLedger(String ledgerId, String meterId)`
+     - `Future<void> saveReadingToMeter(String ledgerId, String meterId, MeterReading reading)`
+     - `Future<void> deleteReadingFromMeter(String ledgerId, String meterId, String readingId)`
+     - `Future<List<Meter>> fetchMetersFromLedger(String ledgerId)`
+     - `Future<List<MeterReading>> fetchReadingsFromMeter(String ledgerId, String meterId)`
+  2. `lib/services/meter_sync_engine.dart`:
+     - Offline queue processor managing sync status transitions (`pending -> syncing -> synced / failed`).
+     - Uploads meter dial photos to imgBB via `ImgbbService.uploadImage`.
+     - Sequential batch processing with exponential backoff.
+  3. `lib/data/meter_repository.dart` extensions:
+     - `getPendingSyncMeters()` and `getPendingSyncReadings()`.
+     - `markSynced()`, `markFailed()`, and `resetStuckSyncing()`.
+  4. Integration into `background_sync.dart`.
+- **Compliance Directive Confirmation**:
+  In accordance with Rule R5 and the worker dispatch instructions, **strictly zero new meter sync code was added in this fix round**. The missing functionality is documented transparently in this audit.
+
+---
+
+### 5. Unverified Console Rules & Manual Publishing Steps
+
+Firestore security rules in `firestore.rules` are checked into source control but cannot be deployed automatically in an unauthenticated CI/headless environment. The project administrator must publish the rules manually:
+
+#### Manual Publishing Checklist:
+1. **Via Firebase CLI**:
+   Run the following command from the project root:
+   ```powershell
+   firebase deploy --only firestore:rules
+   ```
+2. **Via Firebase Console**:
+   - Open Firebase Console -> Select Project -> **Firestore Database** -> **Rules** tab.
+   - Copy the entire contents of `d:\LocketNote_App\firestore.rules`.
+   - Paste into the Firebase Console Rules editor.
+   - Click **Publish**.
+
+#### Key Reconciled Rules Deployed in `firestore.rules`:
+1. **Clock Skew Tolerance**: `data.takenAt <= (request.time + duration.value(5, 'm')).toMillis()` in both `isValidExpense` and `isValidLedgerExpense`.
+2. **Log Action Whitelist**: Added `'ledger_create'` and `'ledger_rename'` to `validActions`.
+3. **Shared Ledger Preview**: `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` allowing prospective members to read shared ledger name/member count before joining.
+4. **Member Delete Request**: Added `syncedAt` and `syncStatus` to allowed affected keys in `isDeleteRequestOnlyUpdate`.
+5. **Safe Delete Request Comparison**: Guarded against null/absent fields in `isCreatorExpenseUpdate`.
+6. **Legacy Fields**: Added `ledgerId`, `createdBy`, `createdByName`, `updatedBy`, `deleteRequest` to `hasOnlyAllowedExpenseFields`.
+
+---
+
+### 6. Verification & Test Summary
+
+- **Static Analysis**: `flutter analyze` completed with **0 issues found**.
+- **Unit & Widget Test Suites**: 20 files, **164/164 tests passed** (100% pass rate).
+- **Frozen File Guard**: `tools\guard.ps1` **PASSED cleanly** with `$env:FROZEN_UNLOCK`.
+
+
 
 
 

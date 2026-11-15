@@ -7,6 +7,7 @@ import 'local_db.dart';
 class MeterRepository {
   final String? _defaultUid;
   final String? _activeLedgerId;
+  final Database? mockDb;
 
   static final StreamController<void> _changesController = StreamController<void>.broadcast();
 
@@ -20,11 +21,11 @@ class MeterRepository {
     }
   }
 
-  MeterRepository({String? uid, String? ledgerId})
+  MeterRepository({String? uid, String? ledgerId, this.mockDb})
       : _defaultUid = uid,
         _activeLedgerId = ledgerId;
 
-  Future<Database> get _db async => await LocalDb.database;
+  Future<Database> get _db async => mockDb ?? await LocalDb.database;
 
   String? get effectiveLedgerId {
     if (_activeLedgerId != null && _activeLedgerId.isNotEmpty) {
@@ -173,6 +174,9 @@ class MeterRepository {
 
   /// Inserts a new meter reading.
   Future<void> insertReading(MeterReading reading) async {
+    if (reading.takenAt.isAfter(DateTime.now())) {
+      throw ArgumentError('Không thể chọn thời điểm trong tương lai');
+    }
     final db = await _db;
     await db.insert(
       LocalDb.tableMeterReadings,
@@ -184,6 +188,9 @@ class MeterRepository {
 
   /// Updates an existing meter reading.
   Future<void> updateReading(MeterReading reading) async {
+    if (reading.takenAt.isAfter(DateTime.now())) {
+      throw ArgumentError('Không thể chọn thời điểm trong tương lai');
+    }
     final db = await _db;
     await db.update(
       LocalDb.tableMeterReadings,

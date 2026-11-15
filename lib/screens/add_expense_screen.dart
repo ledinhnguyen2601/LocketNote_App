@@ -126,7 +126,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     final picked = await DateTimePickerSheet.show(
       context,
       initialDateTime: currentLocal,
-      maximumDate: DateTime.now().add(const Duration(days: 1)),
+      maximumDate: DateTime.now(),
     );
 
     if (picked != null && mounted) {

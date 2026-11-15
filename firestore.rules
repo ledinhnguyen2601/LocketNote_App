@@ -97,7 +97,8 @@ service cloud.firestore {
         'id', 'title', 'amountVnd', 'category', 'takenAt',
         'syncStatus', 'deleted', 'createdAt', 'updatedAt',
         'note', 'lat', 'lng', 'address',
-        'imageUrl', 'imageDeleteUrl', 'thumbUrl', 'syncedAt', 'ownerUid'
+        'imageUrl', 'imageDeleteUrl', 'thumbUrl', 'syncedAt', 'ownerUid',
+        'ledgerId', 'createdBy', 'createdByName', 'updatedBy', 'deleteRequest'
       ]);
     }
 
@@ -156,6 +157,7 @@ service cloud.firestore {
              data.category.size() <= 50 &&
              data.takenAt is int &&
              data.takenAt > 0 &&
+             data.takenAt <= (request.time + duration.value(5, 'm')).toMillis() &&
              data.syncStatus is string &&
              data.syncStatus.size() > 0 &&
              data.syncStatus.size() <= 20 &&
@@ -332,6 +334,7 @@ service cloud.firestore {
              data.category.size() <= 50 &&
              data.takenAt is int &&
              data.takenAt > 0 &&
+             data.takenAt <= (request.time + duration.value(5, 'm')).toMillis() &&
              data.syncStatus is string &&
              data.syncStatus.size() > 0 &&
              data.syncStatus.size() <= 20 &&
@@ -359,7 +362,9 @@ service cloud.firestore {
              rData.ledgerId == curr.ledgerId &&
              rData.createdAt == curr.createdAt &&
              // Creator cannot touch deleteRequest in regular edit (SPEC_GROUP G10)
-             rData.deleteRequest == curr.deleteRequest &&
+             (((!('deleteRequest' in curr) || curr.deleteRequest == null) &&
+               (!('deleteRequest' in rData) || rData.deleteRequest == null)) ||
+              (curr.deleteRequest == rData.deleteRequest)) &&
              // Creator cannot delete directly (SPEC_GROUP G2)
              rData.deleted == curr.deleted &&
              isValidLedgerExpense(expenseId, ledgerId);
@@ -381,8 +386,8 @@ service cloud.firestore {
       let rData = request.resource.data;
       let curr = resource.data;
       return isMember(ledgerId) &&
-             // Only deleteRequest (and optionally updatedAt, updatedBy) can change (SPEC_GROUP G10)
-             rData.diff(curr).affectedKeys().hasOnly(['deleteRequest', 'updatedAt', 'updatedBy']) &&
+             // Only deleteRequest (and optionally updatedAt, updatedBy, syncedAt, syncStatus) can change (SPEC_GROUP G10)
+             rData.diff(curr).affectedKeys().hasOnly(['deleteRequest', 'updatedAt', 'updatedBy', 'syncedAt', 'syncStatus']) &&
              // If setting a delete request: must be set with authenticated user's uid
              (rData.deleteRequest == null ||
               (rData.deleteRequest is map && rData.deleteRequest.byUid == request.auth.uid)) &&
@@ -397,7 +402,8 @@ service cloud.firestore {
       let validActions = [
         'expense_add', 'expense_edit',
         'delete_request', 'delete_request_cancel', 'delete_approve', 'delete_reject',
-        'member_join', 'member_leave', 'member_remove', 'owner_transfer', 'invite_created'
+        'member_join', 'member_leave', 'member_remove', 'owner_transfer', 'invite_created',
+        'ledger_create', 'ledger_rename'
       ];
       return data.keys().hasAll(['id', 'ledgerId', 'actorUid', 'actorName', 'action', 'createdAt']) &&
              data.keys().hasOnly(['id', 'ledgerId', 'actorUid', 'actorName', 'action', 'expenseId', 'title', 'amountVnd', 'before', 'after', 'createdAt']) &&
@@ -483,8 +489,14 @@ service cloud.firestore {
 
     // 2. Ledgers Collection
     match /ledgers/{ledgerId} {
-      // Read: only signed-in members of the ledger (or owner)
-      allow read: if isAuthenticated() &&
+      // Get: members, owner, or any authenticated user if the ledger is shared (needed for invite join preview)
+      allow get: if isAuthenticated() &&
+                    (request.auth.uid in resource.data.memberUids ||
+                     request.auth.uid == resource.data.ownerUid ||
+                     resource.data.type == 'shared');
+
+      // List: members/owner only (prevents scraping)
+      allow list: if isAuthenticated() &&
                      (request.auth.uid in resource.data.memberUids || request.auth.uid == resource.data.ownerUid);
 
       // Create: signed-in owner creating personal or shared ledger (max 5 members)

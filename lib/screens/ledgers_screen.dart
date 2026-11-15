@@ -337,9 +337,9 @@ class LedgersScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          if (ledger.isShared) ...[
+                      if (ledger.isShared)
+                        Row(
+                          children: [
                             Text(
                               '${ledger.memberCount}/5 thành viên',
                               style: AppTextStyles.caption.copyWith(
@@ -358,18 +358,17 @@ class LedgersScreen extends ConsumerWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                          ],
-                          Text(
-                            roleName,
-                            style: AppTextStyles.caption.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: isOwner
-                                  ? (isDark ? AppColors.darkWarning : AppColors.lightWarning)
-                                  : (isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+                            Text(
+                              roleName,
+                              style: AppTextStyles.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: isOwner
+                                    ? (isDark ? AppColors.darkWarning : AppColors.lightWarning)
+                                    : (isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
                     ],
                   ),
                 ),

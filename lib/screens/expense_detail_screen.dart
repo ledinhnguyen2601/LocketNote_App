@@ -440,6 +440,12 @@ class _ExpenseDetailScreenState extends ConsumerState<ExpenseDetailScreen> {
                           afterDiff['takenAt'] = newTakenAt;
                         }
 
+                        final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+                        if (newTakenAt > nowMs) {
+                          AppToast.showError(ctx, 'Không thể chọn thời điểm trong tương lai');
+                          return;
+                        }
+
                         final user = ref.read(authStateProvider).value;
                         final updated = _expense!.copyWith(
                           title: title,

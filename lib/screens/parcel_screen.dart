@@ -94,19 +94,23 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> with SingleTickerPr
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
                   height: 44,
+                  padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(22),
                   ),
                   child: TabBar(
                     controller: _tabController,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    dividerColor: Colors.transparent,
                     indicator: BoxDecoration(
                       color: accentColor,
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(19),
                     ),
                     labelColor: Colors.white,
                     unselectedLabelColor: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
                     labelStyle: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                     tabs: [
                       Tab(
                         child: Row(

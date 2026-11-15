@@ -12,7 +12,10 @@ import '../data/expense_repository.dart';
 import '../data/parcel_providers.dart';
 import '../data/settings_store.dart';
 import '../models/app_settings.dart';
+import '../models/ledger.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
+import '../services/ledger_service.dart';
 import '../services/notification_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
@@ -67,9 +70,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       final user = ref.read(authStateProvider).value;
       final repo = ref.read(expenseRepositoryProvider);
-      final pending = await repo.getPendingSyncExpenses(uid: user?.uid);
-      final pCount = pending.where((e) => e.syncStatus == 'pending').length;
-      final fCount = pending.where((e) => e.syncStatus == 'failed').length;
+      int pCount = 0;
+      int fCount = 0;
+      String? syncErr;
+
+      if (user != null) {
+        final counts = await repo.getSyncDiagnosticsCounts(uid: user.uid);
+        pCount = counts.pendingCount;
+        fCount = counts.failedCount;
+        syncErr = counts.lastSyncError;
+      }
 
       final conn = await Connectivity().checkConnectivity();
       String netStr = 'Không có mạng';
@@ -80,7 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
 
       final syncEngine = ref.read(syncEngineProvider);
-      final lastErr = syncEngine.currentStatus.lastError ?? 'Không có lỗi';
+      final lastErr = syncErr ?? syncEngine.currentStatus.lastError ?? 'Không có lỗi';
       final authService = ref.read(authServiceProvider);
       final lastAuthErr = authService.lastAuthError ?? 'Không có lỗi';
       final fbConnected = Firebase.apps.isNotEmpty;
@@ -96,6 +106,115 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _checkLedgerPermissions() async {
+    final user = ref.read(authStateProvider).value;
+    if (user == null) {
+      AppToast.showInfo(context, 'Vui lòng đăng nhập để kiểm tra quyền sổ');
+      return;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator.adaptive()),
+    );
+
+    try {
+      final ledgerService = ref.read(ledgerServiceProvider);
+      final firestoreService = ref.read(firestoreServiceProvider);
+      final ledgers = await ledgerService.getLocalUserLedgers(user.uid);
+      if (ledgers.isEmpty) {
+        ledgers.add(Ledger.personal(uid: user.uid, displayName: user.displayName ?? 'Tôi'));
+      }
+
+      final List<LedgerAccessStatus> results = [];
+      for (final ledger in ledgers) {
+        final status = await firestoreService.checkLedgerAccess(ledger.id);
+        results.add(status);
+      }
+
+      if (mounted) {
+        Navigator.of(context).pop(); // Dismiss loading
+        showDialog(
+          context: context,
+          builder: (ctx) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              title: const Text('Kiểm tra quyền sổ'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: results.length,
+                  separatorBuilder: (_, _) => const Divider(height: 16),
+                  itemBuilder: (_, index) {
+                    final res = results[index];
+                    final ledgerName = ledgers[index].name.isNotEmpty
+                        ? ledgers[index].name
+                        : (ledgers[index].isPersonal ? 'Sổ cá nhân' : ledgers[index].id);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              res.isSuccess ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                              size: 18,
+                              color: res.isSuccess
+                                  ? (isDark ? AppColors.darkSuccess : AppColors.lightSuccess)
+                                  : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                ledgerName,
+                                style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Tài liệu sổ: ${res.hasLedgerAccess ? "Hợp lệ" : (res.ledgerError ?? "Không có quyền")}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: res.hasLedgerAccess
+                                ? (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary)
+                                : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                          ),
+                        ),
+                        Text(
+                          'Khoản chi: ${res.hasExpenseAccess ? "Hợp lệ" : (res.expenseError ?? "Không có quyền")}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: res.hasExpenseAccess
+                                ? (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary)
+                                : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Đóng'),
+                ),
+              ],
+            );
+          },
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context).pop(); // Dismiss loading
+        AppToast.showError(context, 'Lỗi khi kiểm tra quyền sổ: $e');
+      }
+    }
   }
 
   void _showBudgetDialog(int currentBudget) {
@@ -1174,6 +1293,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ? (isDark ? AppColors.darkSuccess : AppColors.lightSuccess)
                           : (isDark ? AppColors.darkDanger : AppColors.lightDanger),
                       isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const Key('btn_check_ledger_permissions'),
+                        onPressed: _checkLedgerPermissions,
+                        icon: const Icon(Icons.shield_outlined, size: 18),
+                        label: const Text('Kiểm tra quyền sổ'),
+                      ),
                     ),
                   ],
                 ],

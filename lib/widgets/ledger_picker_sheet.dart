@@ -206,15 +206,15 @@ class _LedgerPickerSheetState extends ConsumerState<LedgerPickerSheet> {
                             name: 'Sổ cá nhân',
                             isShared: false,
                             memberCount: 1,
-                            role: 'Trưởng sổ',
+                            role: '',
                             isSelected: activeId == fallbackId,
                             isDark: isDark,
                           );
                         }
                         final item = ledgers[index];
-                        final role = user != null && item.isOwner(user.uid)
-                            ? 'Trưởng sổ'
-                            : 'Thành viên';
+                        final role = item.isShared
+                            ? (user != null && item.isOwner(user.uid) ? 'Trưởng sổ' : 'Thành viên')
+                            : '';
                         return _buildLedgerTile(
                           id: item.id,
                           name: item.name,
@@ -361,9 +361,9 @@ class _LedgerPickerSheetState extends ConsumerState<LedgerPickerSheet> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        if (isShared) ...[
+                    if (isShared && role.isNotEmpty)
+                      Row(
+                        children: [
                           Text(
                             '$memberCount/5 thành viên',
                             style: AppTextStyles.caption.copyWith(
@@ -381,19 +381,18 @@ class _LedgerPickerSheetState extends ConsumerState<LedgerPickerSheet> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                        ],
-                        Text(
-                          role,
-                          style: AppTextStyles.caption.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: role == 'Trưởng sổ'
-                                ? (isDark ? AppColors.darkWarning : AppColors.lightWarning)
-                                : (isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+                          Text(
+                            role,
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: role == 'Trưởng sổ'
+                                  ? (isDark ? AppColors.darkWarning : AppColors.lightWarning)
+                                  : (isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ],
                 ),
               ),

@@ -173,6 +173,35 @@ class SyncEngine {
       // Ensure Phase C migration has run for current user (G9)
       await _repo.migrateToPhaseC(user.uid, displayName: user.displayName);
 
+      // Ensure parent ledger document exists on Firestore before writing expenses (R2)
+      final personalLedger = Ledger.personal(
+        uid: user.uid,
+        displayName: user.displayName ?? 'Tôi',
+      );
+      try {
+        await _firestore.ensureLedgerExists(personalLedger);
+      } catch (e) {
+        debugPrint('SyncEngine ensure personal ledger error: $e');
+      }
+
+      try {
+        final db = await LocalDb.database;
+        final ledgerRows = await db.query(LocalDb.tableLedgers);
+        final ownedLedgers = ledgerRows
+            .map((r) => Ledger.fromMap(r))
+            .where((l) => l.isOwner(user.uid) && l.isShared)
+            .toList();
+        for (final ledger in ownedLedgers) {
+          try {
+            await _firestore.ensureLedgerExists(ledger);
+          } catch (e) {
+            debugPrint('SyncEngine ensure shared ledger ${ledger.id} error: $e');
+          }
+        }
+      } catch (e) {
+        debugPrint('SyncEngine ensure owned ledgers error: $e');
+      }
+
       // 2. First login on new device: restore from cloud if local DB is empty (Part 3.7)
       final localTotal = await _repo.getTotalCount(uid: user.uid);
       if (localTotal == 0) {
@@ -274,7 +303,36 @@ class SyncEngine {
               thumbUrl: thumbUrl,
             );
 
-            await _firestore.saveExpenseToLedger(effectiveLedgerId, toSave);
+            try {
+              await _firestore.saveExpenseToLedger(effectiveLedgerId, toSave);
+            } catch (writeErr) {
+              final isPermissionDenied = writeErr.toString().contains('permission-denied') ||
+                  (writeErr is SyncException && writeErr.code == 'permission-denied');
+              if (isPermissionDenied) {
+                final db = await LocalDb.database;
+                final ledgerRows = await db.query(
+                  LocalDb.tableLedgers,
+                  where: 'id = ?',
+                  whereArgs: [effectiveLedgerId],
+                );
+                Ledger? ledger;
+                if (ledgerRows.isNotEmpty) {
+                  ledger = Ledger.fromMap(ledgerRows.first);
+                } else if (effectiveLedgerId == 'personal_${user.uid}') {
+                  ledger = Ledger.personal(uid: user.uid, displayName: user.displayName ?? 'Tôi');
+                }
+
+                if (ledger != null && ledger.isOwner(user.uid)) {
+                  debugPrint('Permission denied on expense write. Ensuring parent ledger ${ledger.id} exists and retrying write once...');
+                  await _firestore.ensureLedgerExists(ledger);
+                  await _firestore.saveExpenseToLedger(effectiveLedgerId, toSave);
+                } else {
+                  rethrow;
+                }
+              } else {
+                rethrow;
+              }
+            }
 
             // Step 3: Mark synced locally
             await _repo.markSynced(
@@ -291,7 +349,34 @@ class SyncEngine {
             ));
 
             final effectiveLedgerId = exp.ledgerId ?? 'personal_${user.uid}';
-            await _firestore.deleteExpenseFromLedger(effectiveLedgerId, exp.id);
+            try {
+              await _firestore.deleteExpenseFromLedger(effectiveLedgerId, exp.id);
+            } catch (delErr) {
+              final isPermissionDenied = delErr.toString().contains('permission-denied') ||
+                  (delErr is SyncException && delErr.code == 'permission-denied');
+              if (isPermissionDenied) {
+                final db = await LocalDb.database;
+                final ledgerRows = await db.query(
+                  LocalDb.tableLedgers,
+                  where: 'id = ?',
+                  whereArgs: [effectiveLedgerId],
+                );
+                Ledger? ledger;
+                if (ledgerRows.isNotEmpty) {
+                  ledger = Ledger.fromMap(ledgerRows.first);
+                } else if (effectiveLedgerId == 'personal_${user.uid}') {
+                  ledger = Ledger.personal(uid: user.uid, displayName: user.displayName ?? 'Tôi');
+                }
+                if (ledger != null && ledger.isOwner(user.uid)) {
+                  await _firestore.ensureLedgerExists(ledger);
+                  await _firestore.deleteExpenseFromLedger(effectiveLedgerId, exp.id);
+                } else {
+                  rethrow;
+                }
+              } else {
+                rethrow;
+              }
+            }
 
             // Delete local files
             if (exp.localImagePath != null) {
