@@ -27,6 +27,7 @@ import '../widgets/app_toast.dart';
 import '../widgets/buttons.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/gradient_background.dart';
 import '../widgets/money_field.dart';
 import 'sync_sheet.dart';
 
@@ -499,24 +500,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final lastSyncText = settings.lastSyncAt != null
         ? AppDateFormat.formatDateTime(settings.lastSyncAt!)
         : 'Chưa đồng bộ lần nào';
-    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
-    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
+    final bottomPadding = MediaQuery.of(context).padding.bottom + 32.0;
 
     return Scaffold(
       extendBody: true,
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          key: const PageStorageKey('settings_screen_list'),
-          padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
-          children: [
-            Text(
-              'Cá nhân & Cài đặt',
-              style: AppTextStyles.title.copyWith(
-                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+      body: GradientBackground(
+        child: SafeArea(
+          bottom: false,
+          child: ListView(
+            key: const PageStorageKey('settings_screen_list'),
+            padding: EdgeInsets.fromLTRB(20, 12, 20, bottomPadding),
+            children: [
+              // Header with visible back button (min 48x48) (G12.2, G12.7)
+              Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                      tooltip: 'Quay lại',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Cá nhân & Cài đặt',
+                      style: AppTextStyles.title.copyWith(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
             // User Profile Card
             GlassCard(
@@ -1311,8 +1328,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildDiagnosticRow({
     required String label,

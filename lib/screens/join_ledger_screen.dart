@@ -103,10 +103,12 @@ class _JoinLedgerScreenState extends ConsumerState<JoinLedgerScreen> {
 
       // Set active ledger to the newly joined ledger
       await ref.read(activeLedgerIdProvider.notifier).setLedgerId(joinedLedger.id);
+      ref.invalidate(userLedgersProvider);
 
       if (mounted) {
         AppToast.showSuccess(context, 'Đã tham gia sổ "${joinedLedger.name}"');
-        context.pop();
+        // G12.6: After a successful join go to that ledger detail
+        context.pushReplacement('/ledgers/${joinedLedger.id}');
       }
     } on InvalidInviteCodeException catch (e) {
       setState(() => _errorMessage = e.message);
@@ -133,6 +135,14 @@ class _JoinLedgerScreenState extends ConsumerState<JoinLedgerScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        leading: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            tooltip: 'Quay lại',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
         title: const Text('Tham gia sổ nhóm'),
         backgroundColor: Colors.transparent,
         elevation: 0,

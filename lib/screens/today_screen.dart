@@ -12,6 +12,7 @@ import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
 import '../utils/money_format.dart';
+import '../widgets/app_avatar_button.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/glass_card.dart';
@@ -98,10 +99,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               key: const PageStorageKey('today_screen_list'),
               padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
               children: [
-                // Ledger Switcher
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: LedgerSwitcherChip(),
+                // Top Row: Ledger Switcher + Avatar Button (G12.2, G12.3)
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    LedgerSwitcherChip(),
+                    AppAvatarButton(),
+                  ],
                 ),
                 const SizedBox(height: 12),
 
