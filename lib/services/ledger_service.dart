@@ -61,18 +61,28 @@ class LedgerService {
     );
 
     if (_fs != null) {
-      try {
-        await _fs!.collection('ledgers').doc(ledger.id).set(ledger.toFirestoreMap());
-        final log = ActivityLog.create(
-          ledgerId: ledger.id,
-          actorUid: ownerUid,
-          actorName: ownerName,
-          action: 'ledger_create',
-          title: ledger.name,
-        );
-        await _logAction(log);
-      } catch (e) {
-        // Offline-first: saved locally
+      int attempts = 0;
+      const maxAttempts = 3;
+      while (attempts < maxAttempts) {
+        attempts++;
+        try {
+          await _fs!.collection('ledgers').doc(ledger.id).set(ledger.toFirestoreMap()).timeout(const Duration(seconds: 10));
+          final log = ActivityLog.create(
+            ledgerId: ledger.id,
+            actorUid: ownerUid,
+            actorName: ownerName,
+            action: 'ledger_create',
+            title: ledger.name,
+          );
+          await _logAction(log);
+          break;
+        } catch (e) {
+          if (attempts >= maxAttempts) {
+            // Offline-first: saved locally, will be synced by SyncEngine
+          } else {
+            await Future.delayed(Duration(milliseconds: 500 * attempts));
+          }
+        }
       }
     }
 

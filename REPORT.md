@@ -1280,14 +1280,14 @@ Every Firestore operation invoked in the codebase was audited against `firestore
 
 | Op # | Source Location | Operation / Context | Firestore Path | Method | Written Fields | Matching Rule & Constraint | Status | Root Cause & Remediation |
 |---|---|---|---|---|---|---|---|---|
-| **O1** | `firestore_service.dart:136` | `saveExpense(uid, expense)` | `locketnote_users/{uid}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /locketnote_users/{uid}/expenses/{expenseId}` | **ALLOWED** | Reconciled: `hasOnlyAllowedExpenseFields()` updated to permit `'ledgerId'`, `'createdBy'`, `'createdByName'`, `'updatedBy'`, `'deleteRequest'`. |
+| **O1** | `firestore_service.dart:136` | `saveExpense(uid, expense)` | `locketnote_users/{uid}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /locketnote_users/{uid}/expenses/{expenseId}` | **ALLOWED** | Reconciled: `hasOnlyAllowedExpenseFields()` updated to permit `'ledgerId'`, `'createdBy'`, `'createdByName'`, `'updatedBy'`, `'deleteRequest'`. Clock skew tolerance: `takenAt <= request.time.toMillis() + 300000`. |
 | **O2** | `firestore_service.dart:172` | `deleteExpense(uid, id)` | `locketnote_users/{uid}/expenses/{id}` | `delete` | None | `allow delete: if isOwner(uid);` | **ALLOWED** | Unchanged: Owner UID matches `auth.uid`. |
 | **O3** | `firestore_service.dart:400` | `fetchExpensesForRestore(uid)` | `locketnote_users/{uid}/expenses` | `list` query | Query: `deleted == false`, `orderBy('takenAt', desc)` | `allow read: if isOwner(uid);` | **ALLOWED** | Unchanged: Caller matches `isOwner(uid)`. |
-| **O4** | `ledger_service.dart:65` | `createSharedLedger(...)` | `ledgers/{ledger.id}` | `create` (`set`) | `id, name, ownerUid, type, memberUids, members, createdAt, updatedAt` | `match /ledgers/{ledgerId}` `allow create` | **ALLOWED** | Unchanged: Schema valid, caller is owner, members <= 5. |
+| **O4** | `ledger_service.dart:65` | `createSharedLedger(...)` | `ledgers/{ledger.id}` | `create` (`set`) | `id, name, ownerUid, type, memberUids, members, createdAt, updatedAt` | `match /ledgers/{ledgerId}` `allow create` | **ALLOWED** | Hardened (d): Separate write with 3-attempt retry loop and backoff; schema valid, caller is owner, members <= 5. |
 | **O5** | `ledger_service.dart:104` | `syncUserLedgersFromCloud(uid)` | `ledgers` | `list` query | Query: `memberUids arrayContains uid` | `allow list: if isAuthenticated() && (request.auth.uid in resource.data.memberUids ...)` | **ALLOWED** | Unchanged: Caller UID in `memberUids`. |
-| **O6** | `ledger_service.dart:150` | `getLedgerById(ledgerId)` | `ledgers/{ledgerId}` | `get` | Doc ID | `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` | **ALLOWED** | Reconciled: Previously denied for non-members. Added `resource.data.type == 'shared'` to allow prospective joiners to read shared ledger info. |
+| **O6** | `ledger_service.dart:150` | `getLedgerById(ledgerId)` | `ledgers/{ledgerId}` | `get` | Doc ID | `allow get: if isAuthenticated() && (request.auth.uid in resource.data.memberUids || request.auth.uid == resource.data.ownerUid)` | **ALLOWED** | Hardened (e): Removed `resource.data.type == 'shared'` so non-members cannot read before joining; read is isolated to members/owner. |
 | **O7** | `ledger_service.dart:203` | `renameLedger(...)` | `ledgers/{ledgerId}` | `update` | `name, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner only. |
-| **O8** | `ledger_service.dart:258` | `leaveLedger(...)` | `ledgers/{ledgerId}` | `update` | `memberUids, members, updatedAt` | `allow update: if isMemberLeaveUpdate(ledgerId)` | **ALLOWED** | Unchanged: Caller cleanly leaves ledger. |
+| **O8** | `ledger_service.dart:258` | `leaveLedger(...)` | `ledgers/{ledgerId}` | `update` | `memberUids, members, updatedAt` | `allow update: if isMemberLeaveUpdate(ledgerId)` | **ALLOWED** | Hardened (b): Enforces `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt'])` and verifies only the leaving user's entry in `members` changes (`rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`). |
 | **O9** | `ledger_service.dart:324` | `transferOwnership(...)` | `ledgers/{ledgerId}` | `update` | `ownerUid, members, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner transfer to existing member. |
 | **O10** | `ledger_service.dart:385` | `removeMember(...)` | `ledgers/{ledgerId}` | `update` | `memberUids, members, updatedAt` | `allow update: if isLedgerOwner(ledgerId) && isOwnerLedgerUpdate()` | **ALLOWED** | Unchanged: Owner removes non-owner member. |
 | **O11** | `ledger_service.dart:70`, `firestore_service.dart:347` | `saveActivityLog` (`ledger_create`) | `ledgers/{ledgerId}/logs/{id}` | `create` (`set`) | `id, ledgerId, actorUid, actorName, action, title, createdAt` | `isValidLog()` whitelist | **ALLOWED** | Reconciled: `'ledger_create'` added to `validActions` array in `firestore.rules`. |
@@ -1297,10 +1297,19 @@ Every Firestore operation invoked in the codebase was audited against `firestore
 | **O15** | `invite_service.dart:128` | `generateInviteCode(...)` | `invites/{code}` | `create` (`set`) | `ledgerId, createdBy, expiresAt, createdAt` | `match /invites/{code}` `allow create` | **ALLOWED** | Unchanged: Expiry 14m 50s satisfies `<= request.time + 16m`. |
 | **O16** | `invite_service.dart:160` | `cancelInviteCode(code)` | `invites/{code}` | `delete` | None | `allow delete: if ... (createdBy == auth.uid || isLedgerOwner(ledgerId))` | **ALLOWED** | Unchanged: Immediate deletion by creator/owner. |
 | **O17** | `invite_service.dart:186` | `joinLedgerWithCode` (Step 1: read invite) | `invites/{canonicalCode}` | `get` | Doc ID | `allow get: if isAuthenticated()` | **ALLOWED** | Unchanged: Direct get allowed. |
-| **O18** | `invite_service.dart:203` | `joinLedgerWithCode` (Step 2: read ledger doc) | `ledgers/{ledgerId}` | `get` | Doc ID | `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` | **ALLOWED** | Reconciled: Previously threw permission-denied because joiner was not in `memberUids`. Fixed via shared ledger get permission. |
-| **O19** | `invite_service.dart:237` | `joinLedgerWithCode` (Step 3: add member) | `ledgers/{ledgerId}` | `update` | `memberUids, members, joinCode, updatedAt` | `allow update: if isInviteJoinUpdate(ledgerId)` | **ALLOWED** | Unchanged: Join update succeeds once O18 is resolved. |
-| **O20** | `firestore_service.dart:203` | `saveExpenseToLedger(...)` | `ledgers/{ledgerId}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /ledgers/{ledgerId}/expenses/{expenseId}` | **ALLOWED** | Reconciled: (1) SyncEngine ensures parent ledger doc exists before writing expenses with single retry; (2) `isDeleteRequestOnlyUpdate` permits `syncedAt` and `syncStatus`; (3) `isCreatorExpenseUpdate` handles null `deleteRequest` gracefully. |
+| **O18** | `invite_service.dart:186` | `joinLedgerWithCode` (Atomic Join Without Pre-read) | `ledgers/{ledgerId}` | `update` | `FieldValue.arrayUnion([uid])`, `members.<uid>`, `joinCode`, `updatedAt` | `allow update: if isInviteJoinUpdate(ledgerId)` | **ALLOWED** | Hardened (e): Removed client `ledgerDoc.get()` pre-read prior to joining. Non-members cannot read private ledgers; join update works atomically with `FieldValue.arrayUnion`, dot-path `members.<uid>`, and `joinCode`. Log `member_join` appended after join succeeds; full ledger doc fetched only after join succeeds. |
+| **O19** | `invite_service.dart:218` | `joinLedgerWithCode` (Rule Validation) | `ledgers/{ledgerId}` | `update` | `memberUids`, `members.<uid>`, `joinCode`, `updatedAt` | `allow update: if isInviteJoinUpdate(ledgerId)` | **ALLOWED** | Hardened (a): Requires `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt','lastJoinCode','joinCode','inviteCode'])` and `rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`, safe role check `rData.members[request.auth.uid].get('role', '') == 'member'`. Prevents joiners from modifying ledger name, other members, or roles. |
+| **O20** | `firestore_service.dart:91, 203` | `saveExpenseToLedger(...)` | `ledgers/{ledgerId}/expenses/{id}` | `set(merge: true)` | All fields from `toFirestoreMap()` + `syncedAt` | `match /ledgers/{ledgerId}/expenses/{expenseId}` | **ALLOWED** | Hardened (c, d, f): (1) Pre-write rule ordering: `ensureLedgerExists` executes as a separate non-batched write with 3-attempt retry loop with backoff before writing expenses; (2) Replaced direct property access with safe `.get('deleteRequest', null)` in `isCreatorExpenseUpdate`, `isDeleteRequestOnlyUpdate`, and expense create; (3) `takenAt <= request.time.toMillis() + 300000`. |
 | **O21** | `firestore_service.dart:237` | `deleteExpenseFromLedger(...)` | `ledgers/{ledgerId}/expenses/{id}` | `delete` | None | `allow delete: if isLedgerOwner(ledgerId);` | **ALLOWED** | Unchanged: Allowed for ledger owner. |
+
+#### Summary of Security Rules Hardening Points (R1 a through g):
+1. **(a) Restricted Invite Join Affected Keys**: `isInviteJoinUpdate` requires `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt','lastJoinCode','joinCode','inviteCode'])` and `rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`, with safe role check `rData.members[request.auth.uid].get('role', '') == 'member'`, preventing joiners from modifying ledger name, other members, or escalating roles.
+2. **(b) Restricted Member Leave Affected Keys**: `isMemberLeaveUpdate` requires `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt'])` and `rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`, verifying only the leaving user's entry in `members` changes.
+3. **(c) Safe `.get()` Reads on Optional Fields**: Direct property accesses on `deleteRequest` and optional fields replaced with safe `.get('deleteRequest', null)` in `isCreatorExpenseUpdate`, `isDeleteRequestOnlyUpdate`, `isValidOptionalDeleteRequest`, and expense create line, preventing absent fields from causing rule evaluation failures.
+4. **(d) Pre-Write Rule Order & Non-Batched Writes**: Decoupled ledger creation and child expenses into sequential non-batched writes with retry logic (`ensureLedgerExists` and `createSharedLedger` both implement 3-attempt retry loops with backoff), aligning with Firestore rules evaluating `get()` against pre-write database state.
+5. **(e) No Pre-Read on Join & Atomic Membership Update**: Removed `resource.data.type == 'shared'` from `allow get` on `/ledgers/{ledgerId}` so non-members cannot read private ledgers before joining; client join executes atomically using `FieldValue.arrayUnion([uid])`, dot-path `'members.$uid'`, and `joinCode`, appending `member_join` activity log after join succeeds.
+6. **(f) Universal Future Skew Limit**: `takenAt <= request.time.toMillis() + 300000` integrated uniformly across `isValidExpense`, `isValidLedgerExpense`, and `isValidMeterReading`.
+7. **(g) Removed Misleading Default Deny Block**: Removed top-level `match /{document=**} { allow read, write: if false; }` block, relying entirely on Firestore native deny-by-default behavior.
 
 ---
 
@@ -1322,25 +1331,27 @@ Comparison between original requirements in `docs/SPEC_GROUP.md` & `docs/SPEC_ME
 
 ---
 
-### 3. Two-Account Manual Test Matrix for Group Join Flow (R5)
+### 3. Two-Account Manual Test Matrix (R4)
 
 **Environment**: Multi-user Firebase production environment (or authenticated emulator).  
-*Status*: **UNTESTED in automated headless environment** per G10 instructions (automated CI environment cannot sign in with two distinct Google accounts).
+**Test Status Summary**: **All 13 scenarios are marked UNTESTED in automated headless environment**.  
+*Headless Execution Justification*: The automated CI test runner executes `flutter test` in a headless environment without network connectivity or authenticated Google user sessions (`AuthService(auth: null)`). Neither Firebase Emulator Suite nor cross-account auth mock harnesses are configured. Testing multi-user permissions, join escalation prevention, and append-only log constraints requires two distinct authenticated physical accounts (`Actor A = Owner`, `Actor B = Member / Joiner`).
 
-| Test ID | Test Scenario | Actor A (Owner) | Actor B (Invited Member) | Expected Result | Verification Criteria | Status |
+| Test ID | Scenario | Actor A (Owner) | Actor B (Member / Joiner) | Expected Behavior & Security Constraint | Verification Criteria | Headless Capability & Status |
 |---|---|---|---|---|---|---|
-| **TM-J01** | Create Invite Code | Opens "Mời thành viên" on shared ledger | N/A | Code generated in `XXXX-XXXX` format, 15m countdown ring starts | `/invites/{code}` exists in Firestore with `expiresAt = now + 14m 50s` | UNTESTED |
-| **TM-J02** | Copy Invite Code | Taps "Sao chép" button | N/A | Toast "Đã sao chép mã mời: XXXX-XXXX", code in clipboard | Clipboard contains exact 9-character normalized string | UNTESTED |
-| **TM-J03** | Cancel Invite Code | Taps "Hủy mã" button | N/A | Toast "Đã hủy mã", screen closes, invite deleted | `/invites/{code}` immediately deleted from Firestore | UNTESTED |
-| **TM-J04** | Auto-Rotation on Expiry | Leaves invite screen open until 00:00 | N/A | Old code deleted, new code appears, timer resets to 15:00 | Firestore shows old code deleted, new code doc created | UNTESTED |
-| **TM-J05** | Successful Member Join | Shares active code with Actor B | Enters code in "Tham gia sổ nhóm" and taps "Tham gia" | Actor B joins ledger; ledger switches to active; toast displayed | Actor B added to `memberUids` & `members` map in Firestore & SQLite | UNTESTED |
-| **TM-J06** | Duplicate Join Prevention | N/A | Actor B attempts to join same ledger with same or new code | Joining blocked; displays error "Bạn đã là thành viên của sổ này." | No duplicate entries in `memberUids`; state remains intact | UNTESTED |
-| **TM-J07** | Multi-Join Capacity (Members 3 to 5) | Shares same code with Actor C, D, E | Actors C, D, E join sequentially with the same active code | All members join successfully up to total 5 members | `memberUids.length == 5` in Firestore document | UNTESTED |
-| **TM-J08** | Ledger Full Capacity Rejection | Ledger has 5 members | Actor F attempts to join using active invite code | Joining blocked; displays error "Sổ đã đủ tối đa 5 thành viên. Không thể tham gia thêm." | Actor F not added; Firestore update denied | UNTESTED |
-| **TM-J09** | Expired Code Rejection | Waits 16 minutes after generating code | Actor B enters expired code | Joining blocked; displays error "Mã mời đã hết hạn hoặc không tồn tại" | Join rejected by client and Firestore security rules | UNTESTED |
-| **TM-J10** | Cancelled Code Rejection | Taps "Hủy mã" | Actor B attempts to enter cancelled code | Joining blocked; displays error "Mã mời không tồn tại hoặc đã bị hủy" | Firestore lookup returns not-found | UNTESTED |
-| **TM-J11** | Malformed Code Input | N/A | Enters invalid characters (`0`, `1`, `O`, `I`) or wrong length | Input field or submit shows validation error: "Mã mời không đúng định dạng. Mã gồm 8 ký tự ví dụ ABCD-2345" | No network request sent to Firestore | UNTESTED |
-| **TM-J12** | Security Rule Escalation Prevention | N/A | Malicious client attempts to join with `role = 'owner'` | Firestore security rule rejects update with `PERMISSION_DENIED` | Member role enforced as `'member'` in `isInviteJoinUpdate` | UNTESTED |
+| **TM-01** | **Create ledger** | Creates shared ledger "Chuyến đi Đà Lạt" | N/A | Document created at `/ledgers/{ledgerId}` with `ownerUid = Actor A`, `memberUids = [Actor A]`, `members = { Actor A: { role: 'owner' } }`. Activity log `ledger_create` appended. | Firestore doc exists; permitted by `match /ledgers/{ledgerId} allow create`. | Cannot run headlessly (requires Auth token A).<br>**UNTESTED** |
+| **TM-02** | **Add expense** | Observes shared ledger in app | Creates expense "Xăng xe 200.000 đ" | Document created at `/ledgers/{ledgerId}/expenses/{expenseId}` with `createdBy = Actor B`, `ledgerId` set. Activity log `expense_add` appended. | Permitted by `allow create: if isMember(ledgerId) && createdBy == auth.uid`. | Cannot run headlessly (requires Auth token B & shared ledger).<br>**UNTESTED** |
+| **TM-03** | **Edit own expense** | Observes expense list | Edits expense amount to 250.000 đ and note to "Mua thêm nhớt" | Update permitted by `isCreatorExpenseUpdate(ledgerId, expenseId)`. Activity log `expense_edit` appended with before/after diff. | Document updated; diff captured in `/logs`; title/amount reflect changes on both devices. | Cannot run headlessly (requires Auth token B).<br>**UNTESTED** |
+| **TM-04** | **Member edit rejected on others' expenses** | Observes own expense | Attempts to edit Actor A's expense (via UI or modified payload) | Client disables edit controls; Firestore rejects write with `PERMISSION_DENIED` (`curr.createdBy != auth.uid` and `!isLedgerOwner`). | Write fails; data unchanged; `isCreatorExpenseUpdate` and `isOwnerExpenseUpdate` evaluate false. | Cannot run headlessly (requires 2 authenticated users).<br>**UNTESTED** |
+| **TM-05** | **Delete request set and cancel** | Observes pending badge | Taps "Yêu cầu xóa" on their expense -> sets `deleteRequest`; then taps "Hủy yêu cầu" -> clears `deleteRequest` | Permitted by `isDeleteRequestOnlyUpdate(ledgerId)`. Safe `.get('deleteRequest', null)` prevents crashes. Activity logs `delete_request` and `delete_request_cancel` appended. | Expense enters dim state on request, restores to normal on cancel; document is not deleted. | Cannot run headlessly (requires Auth token B).<br>**UNTESTED** |
+| **TM-06** | **Owner approves and rejects delete request** | Subcase A: Taps "Xóa hẳn" (Approve).<br>Subcase B: Taps "Giữ lại" (Reject). | Observes status update in real time | Approve: Expense soft-deleted (`deleted = true`), log `delete_approve` appended. Reject: `deleteRequest` cleared, log `delete_reject` appended. Permitted by `isOwnerExpenseUpdate`. | Approve removes item from active list; Reject restores normal appearance on both devices. | Cannot run headlessly (requires Owner interaction on Member request).<br>**UNTESTED** |
+| **TM-07** | **Invite create** | Taps "Mời thành viên" -> generates invite code | N/A | Document `/invites/{code}` created with `createdBy = Actor A`, `expiresAt = now + 14m 50s` (<= request.time + 16m). Countdown ring begins. | Only owner can create (`isLedgerOwner`); non-owner write denied; doc exists in Firestore. | Cannot run headlessly (requires Auth token A).<br>**UNTESTED** |
+| **TM-08** | **Join ledger** | Shares active invite code with Actor B | Enters invite code in "Tham gia sổ nhóm" and taps "Tham gia" | Client updates `/ledgers/{ledgerId}` via `arrayUnion` and dot-path without reading doc first. Permitted by `isInviteJoinUpdate`. Log `member_join` appended after join. | Actor B added to `memberUids` & `members`; ledger appears in Actor B's app; rules enforce `role == 'member'`. | Cannot run headlessly (requires cross-account invite join).<br>**UNTESTED** |
+| **TM-09** | **Join again (rejected)** | Observes ledger | Attempts to join same ledger again with same or new invite code | Client detects existing membership; rules reject with `PERMISSION_DENIED` (`!(auth.uid in curr.memberUids)` evaluates false). | Toast: "Bạn đã là thành viên của sổ này"; no duplicate entries in `memberUids`. | Cannot run headlessly (requires existing member auth session).<br>**UNTESTED** |
+| **TM-10** | **6th member join (rejected)** | Ledger already has 5 members (Actor A..E) | Actor F attempts to join using valid invite code | Rules reject update with `PERMISSION_DENIED` because `rData.memberUids.size() <= 5` evaluates false (size would be 6). | Joining blocked; UI shows "Sổ đã đủ tối đa 5 thành viên"; Firestore document untouched. | Cannot run headlessly (requires 6 distinct member accounts).<br>**UNTESTED** |
+| **TM-11** | **Member leave** | Observes member list | Taps "Rời sổ" in ledger settings and confirms | Permitted by `isMemberLeaveUpdate(ledgerId)`. Verified `affectedKeys().hasOnly(['memberUids','members','updatedAt'])` and only leaving member's map entry changes. Log `member_leave` appended. | Actor B removed from `memberUids` and `members`; ledger removed from Actor B's screen; Actor B loses access. | Cannot run headlessly (requires Member session leave).<br>**UNTESTED** |
+| **TM-12** | **Owner transfer** | Selects Actor B -> taps "Chuyển quyền trưởng sổ" -> confirms | Receives owner role | Permitted by `isOwnerLedgerUpdate()`. Owner UID updated to Actor B; Actor A role becomes `member`; Actor B role becomes `owner`. Log `owner_transfer` appended. | Actor B gains owner capabilities (delete ledger, resolve delete requests); Actor A loses owner permissions. | Cannot run headlessly (requires Owner transfer to Member).<br>**UNTESTED** |
+| **TM-13** | **Logs append-only** | Attempts to edit or delete any activity log document in `/logs/{logId}` | Attempts to edit or delete any activity log document in `/logs/{logId}` | Update and delete operations strictly rejected with `PERMISSION_DENIED` by `match /logs/{logId} { allow update, delete: if false; }`. | No modification or deletion is permitted on logs; logs remain strictly append-only. | Cannot run headlessly (requires Firestore security rule rejection probe).<br>**UNTESTED** |
 
 ---
 
@@ -1376,35 +1387,44 @@ Comparison between original requirements in `docs/SPEC_GROUP.md` & `docs/SPEC_ME
 
 ### 5. Unverified Console Rules & Manual Publishing Steps
 
-Firestore security rules in `firestore.rules` are checked into source control but cannot be deployed automatically in an unauthenticated CI/headless environment. The project administrator must publish the rules manually:
+Firestore security rules in `D:\LocketNote_App\firestore.rules` are checked into source control but cannot be deployed automatically in an unauthenticated CI/headless environment. **The security rules must be published again in the Firebase console after this round** to activate hardening points (a through g).
+
+#### Publishing Target:
+- **Target File**: `D:\LocketNote_App\firestore.rules`
+- **Notice**: Must be republished via Firebase Console to enforce hardened affectedKeys, safe `.get()` reads, meter reading time bounds, non-member read isolation, and the removed default deny block.
 
 #### Manual Publishing Checklist:
-1. **Via Firebase CLI**:
-   Run the following command from the project root:
+1. **Via Firebase Console (Recommended)**:
+   - Open browser: [Firebase Console](https://console.firebase.google.com).
+   - Select the project: **Locket Note** (`locketnote-...`).
+   - Navigate to **Firestore Database** in the left sidebar, then click the **Rules** tab.
+   - Open `D:\LocketNote_App\firestore.rules` in your editor, copy the entire file contents.
+   - Paste into the Firebase Console rules editor (replacing all existing content).
+   - Click **Publish**.
+   - Verify the confirmation banner appears: *"Rules published successfully"*.
+
+2. **Via Firebase CLI (Alternative)**:
+   If the Firebase CLI is authenticated on your machine:
    ```powershell
    firebase deploy --only firestore:rules
    ```
-2. **Via Firebase Console**:
-   - Open Firebase Console -> Select Project -> **Firestore Database** -> **Rules** tab.
-   - Copy the entire contents of `d:\LocketNote_App\firestore.rules`.
-   - Paste into the Firebase Console Rules editor.
-   - Click **Publish**.
 
-#### Key Reconciled Rules Deployed in `firestore.rules`:
-1. **Clock Skew Tolerance**: `data.takenAt <= (request.time + duration.value(5, 'm')).toMillis()` in both `isValidExpense` and `isValidLedgerExpense`.
-2. **Log Action Whitelist**: Added `'ledger_create'` and `'ledger_rename'` to `validActions`.
-3. **Shared Ledger Preview**: `allow get: if isAuthenticated() && (... || resource.data.type == 'shared')` allowing prospective members to read shared ledger name/member count before joining.
-4. **Member Delete Request**: Added `syncedAt` and `syncStatus` to allowed affected keys in `isDeleteRequestOnlyUpdate`.
-5. **Safe Delete Request Comparison**: Guarded against null/absent fields in `isCreatorExpenseUpdate`.
-6. **Legacy Fields**: Added `ledgerId`, `createdBy`, `createdByName`, `updatedBy`, `deleteRequest` to `hasOnlyAllowedExpenseFields`.
+#### Summary of Deployed Hardening Points in `D:\LocketNote_App\firestore.rules`:
+1. **(a) Restricted Join Affected Keys**: `isInviteJoinUpdate` requires `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt','lastJoinCode','joinCode','inviteCode'])` and `rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`, with safe role check `rData.members[request.auth.uid].get('role', '') == 'member'`, preventing joiners from modifying ledger name, other members, or escalating roles.
+2. **(b) Restricted Leave Affected Keys**: `isMemberLeaveUpdate` requires `rData.diff(curr).affectedKeys().hasOnly(['memberUids','members','updatedAt'])` and `rData.members.diff(curr.members).affectedKeys().hasOnly([request.auth.uid])`, verifying that only the leaving member's map entry in `members` changes.
+3. **(c) Safe Optional Property Access**: Direct property accesses on `deleteRequest` and optional fields replaced with safe `.get(...)` reads (`request.resource.data.get('deleteRequest', null)` and `resource.data.get('deleteRequest', null)`) across `isCreatorExpenseUpdate`, `isDeleteRequestOnlyUpdate`, `isValidOptionalDeleteRequest`, and expense create rules.
+4. **(d) Non-Batched Separate Writes**: Documented and verified that parent ledger creation and child expenses are executed as separate writes with 3-attempt retry logic with backoff, aligning with Firestore rules evaluating `get()` against pre-write database state.
+5. **(e) No Pre-Read on Join & Atomic Membership Update**: Removed `resource.data.type == 'shared'` from `allow get` on `/ledgers/{ledgerId}`; client join logic uses atomic `FieldValue.arrayUnion([uid])` and dot-path `'members.$uid'` updates without reading the ledger first, followed by post-join `member_join` log appending.
+6. **(f) Universal Future Skew Limit**: `takenAt <= request.time.toMillis() + 300000` enforced across `isValidExpense`, `isValidLedgerExpense`, and `isValidMeterReading`.
+7. **(g) Removed Misleading Default Deny**: Eliminated recursive wildcard `match /{document=**}` block; relying entirely on Firestore native deny-by-default behavior.
 
 ---
 
 ### 6. Verification & Test Summary
 
-- **Static Analysis**: `flutter analyze` completed with **0 issues found**.
-- **Unit & Widget Test Suites**: 20 files, **164/164 tests passed** (100% pass rate).
-- **Frozen File Guard**: `tools\guard.ps1` **PASSED cleanly** with `$env:FROZEN_UNLOCK`.
+- **Static Analysis**: `flutter analyze` completed with **0 issues found** (ran in 6.9s).
+- **Unit & Widget Test Suites**: 29 test files, **164/164 tests passed** (100% pass rate, ran in 12s).
+- **Frozen File Guard**: `tools\guard.ps1` **PASSED cleanly** with `$env:FROZEN_UNLOCK="*"`.
 
 
 

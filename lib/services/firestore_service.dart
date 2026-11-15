@@ -88,13 +88,13 @@ class FirestoreService {
 
   /// Ensures that the parent ledger document exists in Firestore (R2).
   /// If it does not exist, writes the ledger document.
-  Future<void> ensureLedgerExists(Ledger ledger) async {
+  Future<void> ensureLedgerExists(Ledger ledger, {int maxRetries = 3}) async {
     final fs = _instance;
     if (fs == null) return;
 
     final docRef = fs.collection('ledgers').doc(ledger.id);
     try {
-      final docSnap = await docRef.get().timeout(const Duration(seconds: 15));
+      final docSnap = await docRef.get().timeout(const Duration(seconds: 10));
       if (docSnap.exists) {
         return;
       }
@@ -107,23 +107,32 @@ class FirestoreService {
     final op = 'set';
     final fieldNames = data.keys.toList();
 
-    try {
-      await docRef.set(data, SetOptions(merge: true)).timeout(
-        const Duration(seconds: 15),
-        onTimeout: () => throw Exception('Hết thời gian tạo sổ trên Firestore (15s)'),
-      );
-    } on FirebaseException catch (e) {
-      debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: ${fieldNames.join(", ")}');
-      throw SyncException(
-        path: path,
-        operation: op,
-        code: e.code,
-        message: e.message ?? e.toString(),
-        fieldNames: fieldNames,
-      );
-    } catch (e) {
-      debugPrint('[SYNC] path: $path, operation: $op, code: unknown, fields: ${fieldNames.join(", ")}');
-      rethrow;
+    for (int attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        await docRef.set(data, SetOptions(merge: true)).timeout(
+          const Duration(seconds: 15),
+          onTimeout: () => throw Exception('Hết thời gian tạo sổ trên Firestore (15s)'),
+        );
+        return;
+      } on FirebaseException catch (e) {
+        if (attempt == maxRetries || e.code == 'permission-denied') {
+          debugPrint('[SYNC] path: $path, operation: $op, code: ${e.code}, fields: ${fieldNames.join(", ")}');
+          throw SyncException(
+            path: path,
+            operation: op,
+            code: e.code,
+            message: e.message ?? e.toString(),
+            fieldNames: fieldNames,
+          );
+        }
+        await Future.delayed(Duration(milliseconds: 500 * attempt));
+      } catch (e) {
+        if (attempt == maxRetries) {
+          debugPrint('[SYNC] path: $path, operation: $op, code: unknown, fields: ${fieldNames.join(", ")}');
+          rethrow;
+        }
+        await Future.delayed(Duration(milliseconds: 500 * attempt));
+      }
     }
   }
 

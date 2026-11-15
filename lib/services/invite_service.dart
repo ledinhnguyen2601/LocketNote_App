@@ -199,28 +199,24 @@ class InviteService {
       );
     }
 
-    // 2. Fetch ledger document
-    final ledgerDoc = await _fs!.collection('ledgers').doc(ledgerId).get();
-    if (!ledgerDoc.exists || ledgerDoc.data() == null) {
-      throw const InviteExpiredException('Sổ chi tiêu không còn tồn tại.');
+    // 2. Check local SQLite DB to prevent redundant join attempt without calling Firestore
+    final db = await _db;
+    final localRows = await db.query(
+      LocalDb.tableLedgers,
+      where: 'id = ?',
+      whereArgs: [ledgerId],
+      limit: 1,
+    );
+    if (localRows.isNotEmpty) {
+      final localLedger = Ledger.fromMap(localRows.first);
+      if (localLedger.isMember(uid)) {
+        throw const AlreadyMemberException('Bạn đã là thành viên của sổ này.');
+      }
     }
 
-    final ledgerData = ledgerDoc.data()!;
-    final existingUids =
-        (ledgerData['memberUids'] as List?)?.map((e) => e.toString()).toList() ??
-        [];
-
-    if (existingUids.contains(uid)) {
-      throw const AlreadyMemberException('Bạn đã là thành viên của sổ này.');
-    }
-
-    if (existingUids.length >= 5) {
-      throw const LedgerCapacityException(
-        'Sổ đã đủ tối đa 5 thành viên. Không thể tham gia thêm.',
-      );
-    }
-
-    // 3. Update ledger document on Firestore with joinCode for security rules verification
+    // 3. Atomically update ledger on Firestore WITHOUT reading the ledger first (R1(e), R2).
+    // Uses FieldValue.arrayUnion for memberUids, dot-path update for 'members.<uid>',
+    // and joinCode for security rules validation.
     final now = DateTime.now().toUtc();
     final newMember = LedgerMember(
       name: displayName.trim().isNotEmpty ? displayName.trim() : 'Thành viên',
@@ -228,20 +224,23 @@ class InviteService {
       joinedAt: now,
     );
 
-    final updatedUids = [...existingUids, uid];
-    final membersMap = Map<String, dynamic>.from(
-      (ledgerData['members'] as Map?) ?? {},
-    );
-    membersMap[uid] = newMember.toFirestoreMap();
+    try {
+      await _fs!.collection('ledgers').doc(ledgerId).update({
+        'memberUids': FieldValue.arrayUnion([uid]),
+        'members.$uid': newMember.toFirestoreMap(),
+        'joinCode': canonicalCode,
+        'updatedAt': now.millisecondsSinceEpoch,
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw const LedgerCapacityException(
+          'Không thể tham gia: Sổ đã đủ tối đa 5 thành viên hoặc bạn đã là thành viên.',
+        );
+      }
+      rethrow;
+    }
 
-    await _fs!.collection('ledgers').doc(ledgerId).update({
-      'memberUids': updatedUids,
-      'members': membersMap,
-      'joinCode': canonicalCode,
-      'updatedAt': now.millisecondsSinceEpoch,
-    });
-
-    // 4. Log member_join activity
+    // 4. Log member_join activity AFTER the join operation succeeds (R2)
     final log = ActivityLog.create(
       ledgerId: ledgerId,
       actorUid: uid,
@@ -255,7 +254,6 @@ class InviteService {
           .collection('logs')
           .doc(log.id)
           .set(log.toFirestoreMap());
-      final db = await _db;
       await db.insert(
         LocalDb.tableActivityLogs,
         log.toMap(),
@@ -263,15 +261,30 @@ class InviteService {
       );
     } catch (_) {}
 
-    // 5. Save updated ledger into local SQLite
-    final updatedLedger = Ledger.fromFirestoreMap({
-      ...ledgerData,
-      'memberUids': updatedUids,
-      'members': membersMap,
-      'updatedAt': now.millisecondsSinceEpoch,
-    }, ledgerId);
+    // 5. Fetch updated ledger document from Firestore (now permitted as user is a member)
+    // and persist to local SQLite
+    Ledger updatedLedger;
+    try {
+      final docSnap = await _fs!.collection('ledgers').doc(ledgerId).get();
+      if (docSnap.exists && docSnap.data() != null) {
+        updatedLedger = Ledger.fromFirestoreMap(docSnap.data()!, docSnap.id);
+      } else {
+        throw Exception('Không tìm thấy sổ chi tiêu sau khi tham gia');
+      }
+    } catch (_) {
+      // Fallback: construct local ledger model from invite metadata & joined member
+      updatedLedger = Ledger(
+        id: ledgerId,
+        name: 'Sổ nhóm',
+        ownerUid: inviteData['createdBy'] as String? ?? '',
+        type: 'shared',
+        memberUids: [uid],
+        members: {uid: newMember},
+        createdAt: now,
+        updatedAt: now,
+      );
+    }
 
-    final db = await _db;
     await db.insert(
       LocalDb.tableLedgers,
       updatedLedger.toMap(),
