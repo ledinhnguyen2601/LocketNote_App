@@ -10,6 +10,7 @@ import '../screens/create_meter_screen.dart';
 import '../screens/expense_detail_screen.dart';
 import '../screens/join_ledger_screen.dart';
 import '../screens/ledger_activity_log_screen.dart';
+import '../screens/ledger_detail_screen.dart';
 import '../screens/ledger_invite_screen.dart';
 import '../screens/ledger_members_screen.dart';
 import '../screens/ledgers_screen.dart';
@@ -23,6 +24,7 @@ import '../screens/parcel_add_screen.dart';
 import '../screens/parcel_screen.dart';
 import '../screens/parcel_verify_screen.dart';
 import '../screens/permissions_screen.dart';
+import '../screens/settings_screen.dart';
 import '../screens/widget_gallery_screen.dart';
 import '../services/auth_service.dart';
 
@@ -174,6 +176,27 @@ final routerProvider = Provider<GoRouter>((ref) {
             child: LedgerActivityLogScreen(ledgerId: ledgerId),
           );
         },
+      ),
+      GoRoute(
+        path: '/ledgers/:ledgerId',
+        pageBuilder: (context, state) {
+          final ledgerId = state.pathParameters['ledgerId'] ?? '';
+          final tabIndexStr = state.uri.queryParameters['tab'];
+          final initialTab = tabIndexStr != null ? int.tryParse(tabIndexStr) ?? 0 : 0;
+          return buildPageWithTransition(
+            context: context,
+            state: state,
+            child: LedgerDetailScreen(ledgerId: ledgerId, initialTabIndex: initialTab),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/settings',
+        pageBuilder: (context, state) => buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const SettingsScreen(),
+        ),
       ),
       GoRoute(
         path: '/meters',

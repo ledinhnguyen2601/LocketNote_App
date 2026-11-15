@@ -10,7 +10,8 @@
     Checks only git staged files instead of diff against BASELINE.
 #>
 param(
-    [switch]$Staged
+    [switch]$Staged,
+    [string]$Base = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,15 +53,28 @@ foreach ($line in Get-Content $frozenPathsFile) {
     }
 }
 
-# 3. Determine files to check
+# 3. Determine base ref and files to check
+if ([string]::IsNullOrWhiteSpace($Base)) {
+    if (![string]::IsNullOrWhiteSpace($env:GUARD_BASE)) {
+        $Base = $env:GUARD_BASE
+    } else {
+        $currentBranch = (git rev-parse --abbrev-ref HEAD 2>$null).Trim()
+        if ($currentBranch -and $currentBranch -ne "master" -and $currentBranch -ne "HEAD") {
+            $Base = "master"
+        } else {
+            $Base = "BASELINE"
+        }
+    }
+}
+
 if ($Staged) {
-    $rawFiles = git diff --cached BASELINE --name-only
+    $rawFiles = git diff --cached $Base --name-only
 } else {
-    $rawFiles = git diff BASELINE --name-only
+    $rawFiles = git diff $Base --name-only
 }
 
 if (!$rawFiles) {
-    $scopeDesc = if ($Staged) { "staged" } else { "since BASELINE" }
+    $scopeDesc = if ($Staged) { "staged" } else { "since $Base" }
     Write-Host "Frozen Guard: No files changed ($scopeDesc). Passed."
     exit 0
 }
@@ -94,15 +108,15 @@ $extendViolations = [System.Collections.Generic.List[string]]::new()
 $extendTouched = [System.Collections.Generic.List[PSCustomObject]]::new()
 
 foreach ($file in $changedFiles) {
-    # Check if this file is newly created (did not exist at BASELINE)
-    $existsAtBaseline = $false
+    # Check if this file is newly created (did not exist at base)
+    $existsAtBase = $false
     try {
-        $lsCheck = git ls-tree -r BASELINE --name-only $file 2>$null
+        $lsCheck = git ls-tree -r $Base --name-only $file 2>$null
         if (![string]::IsNullOrWhiteSpace($lsCheck)) {
-            $existsAtBaseline = $true
+            $existsAtBase = $true
         }
     } catch {
-        $existsAtBaseline = $false
+        $existsAtBase = $false
     }
 
     # Test STRICT patterns
@@ -110,8 +124,8 @@ foreach ($file in $changedFiles) {
     foreach ($sp in $strictPatterns) {
         if (Test-PathMatchesPattern $file $sp) {
             # Note: For test files, rule 0.13b states tests may only be extended by adding NEW test files.
-            # If the test file did not exist at BASELINE, it is a new test file, allowed!
-            if ($file.StartsWith("test/") -and !$existsAtBaseline) {
+            # If the test file did not exist at base, it is a new test file, allowed!
+            if ($file.StartsWith("test/") -and !$existsAtBase) {
                 continue
             }
             $isStrict = $true
@@ -123,9 +137,9 @@ foreach ($file in $changedFiles) {
         continue
     }
 
-    # Test EXTEND-ONLY patterns (only applies if the file existed at baseline or matches an extend-only pattern)
+    # Test EXTEND-ONLY patterns (only applies if the file existed at base or matches an extend-only pattern)
     # Rule 0.13b: New files are always allowed.
-    if (!$existsAtBaseline) {
+    if (!$existsAtBase) {
         # Brand new file: always allowed
         continue
     }

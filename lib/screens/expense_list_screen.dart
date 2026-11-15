@@ -12,6 +12,7 @@ import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
 import '../utils/money_format.dart';
+import '../widgets/app_avatar_button.dart';
 import '../widgets/category_chip.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/expense_tile.dart';
@@ -225,7 +226,13 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const LedgerSwitcherChip(),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          LedgerSwitcherChip(),
+                          AppAvatarButton(),
+                        ],
+                      ),
                       const SizedBox(height: 12),
                       Row(
                         children: [

@@ -8,12 +8,14 @@ class FloatingGlassTabBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTabSelected;
   final VoidCallback onCameraTap;
+  final int pendingDeleteRequestsCount;
 
   const FloatingGlassTabBar({
     super.key,
     required this.currentIndex,
     required this.onTabSelected,
     required this.onCameraTap,
+    this.pendingDeleteRequestsCount = 0,
   });
 
   @override
@@ -83,13 +85,14 @@ class FloatingGlassTabBar extends StatelessWidget {
                               isDark: isDark,
                             ),
                           ),
-                          // Tab 3: Cá nhân
+                          // Tab 3: Nhóm (G12.1)
                           Expanded(
                             child: _buildTabItem(
                               index: 3,
-                              icon: Icons.person_outline_rounded,
-                              label: 'Cá nhân',
+                              icon: Icons.group_rounded,
+                              label: 'Nhóm',
                               isDark: isDark,
+                              badgeCount: pendingDeleteRequestsCount,
                             ),
                           ),
                         ],
@@ -142,6 +145,7 @@ class FloatingGlassTabBar extends StatelessWidget {
     required IconData icon,
     required String label,
     required bool isDark,
+    int badgeCount = 0,
   }) {
     final isSelected = currentIndex == index;
     final activeColor = isDark ? AppColors.darkAccent : AppColors.lightAccent;
@@ -157,10 +161,43 @@ class FloatingGlassTabBar extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 22,
-                color: isSelected ? activeColor : inactiveColor,
+              Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 22,
+                    color: isSelected ? activeColor : inactiveColor,
+                  ),
+                  if (badgeCount > 0)
+                    Positioned(
+                      top: -4,
+                      right: -10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkDanger : AppColors.lightDanger,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF0B1020) : Colors.white,
+                            width: 1.2,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          badgeCount > 99 ? '99+' : '$badgeCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 3),
               Text(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
+import '../data/ledger_queries.dart';
 import '../data/settings_store.dart';
 import '../services/auth_service.dart';
 import '../services/connectivity_service.dart';
@@ -14,7 +15,7 @@ import '../widgets/app_toast.dart';
 import '../widgets/floating_glass_tab_bar.dart';
 import '../widgets/gradient_background.dart';
 import 'expense_list_screen.dart';
-import 'settings_screen.dart';
+import 'ledgers_screen.dart';
 import 'summary_screen.dart';
 import 'sync_sheet.dart';
 import 'today_screen.dart';
@@ -38,7 +39,7 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
     TodayScreen(),
     ExpenseListScreen(),
     SummaryScreen(),
-    SettingsScreen(),
+    LedgersScreen(),
   ];
 
   @override
@@ -46,6 +47,12 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncEngine = ref.read(syncEngineProvider);
+
+    // Sync initial tab from homeTabIndexProvider if already set
+    final initialTab = ref.read(homeTabIndexProvider);
+    if (initialTab != _currentIndex) {
+      _currentIndex = initialTab;
+    }
 
     // App start sync trigger (Task T3)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -67,20 +74,30 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
       }
     });
 
-    // Handle tapping on notifications (Task B3)
+    // Handle tapping on notifications (Task B3, G12.2)
     _notificationSubscription = NotificationService.instance.selectNotificationStream.stream.listen((payload) {
       if (payload == null) return;
+      if (!mounted) return;
       if (payload == 'route:/summary') {
+        ref.read(homeTabIndexProvider.notifier).setIndex(2);
         setState(() => _currentIndex = 2);
       } else if (payload == 'route:/settings') {
-        setState(() => _currentIndex = 3);
+        // G12.2: Avatar & Notification routes push SettingsScreen
+        context.push('/settings');
       } else if (payload == 'route:/sync') {
-        setState(() => _currentIndex = 3);
+        // G12.2: Pushes settings and opens sync sheet
+        context.push('/settings');
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) SyncSheet.show(context);
         });
+      } else if (payload == 'route:/ledgers' || payload == 'route:/groups') {
+        ref.read(homeTabIndexProvider.notifier).setIndex(3);
+        setState(() => _currentIndex = 3);
       } else if (payload == 'route:/' || payload == 'route:/today') {
+        ref.read(homeTabIndexProvider.notifier).setIndex(0);
         setState(() => _currentIndex = 0);
+      } else if (payload.startsWith('route:')) {
+        context.push(payload.substring(6));
       }
     });
 
@@ -164,6 +181,13 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(homeTabIndexProvider, (prev, next) {
+      if (next != _currentIndex && mounted) {
+        setState(() => _currentIndex = next);
+      }
+    });
+    final totalOwnerPendingCount = ref.watch(totalOwnerPendingDeleteRequestsProvider).value ?? 0;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -204,7 +228,9 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
                 child: Center(
                   child: FloatingGlassTabBar(
                     currentIndex: _currentIndex,
+                    pendingDeleteRequestsCount: totalOwnerPendingCount,
                     onTabSelected: (index) {
+                      ref.read(homeTabIndexProvider.notifier).setIndex(index);
                       setState(() => _currentIndex = index);
                     },
                     onCameraTap: () => context.push('/camera'),

@@ -1,14 +1,12 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../data/expense_providers.dart';
+import '../data/ledger_queries.dart';
 import '../services/auth_service.dart';
-import '../services/ledger_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/glass_theme.dart';
 import '../theme/text_styles.dart';
-import 'app_toast.dart';
 
 class LedgerPickerSheet extends ConsumerStatefulWidget {
   const LedgerPickerSheet({super.key});
@@ -18,106 +16,6 @@ class LedgerPickerSheet extends ConsumerStatefulWidget {
 }
 
 class _LedgerPickerSheetState extends ConsumerState<LedgerPickerSheet> {
-  void _showCreateLedgerDialog(BuildContext context) {
-    final textController = TextEditingController();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          'Tạo sổ chi tiêu nhóm',
-          style: AppTextStyles.heading.copyWith(
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Đặt tên cho sổ chi tiêu chung (tối đa 50 ký tự, tối đa 5 thành viên):',
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textController,
-              autofocus: true,
-              maxLength: 50,
-              decoration: InputDecoration(
-                hintText: 'Ví dụ: Gia đình, Chuyến đi Đà Lạt',
-                filled: true,
-                fillColor: isDark ? Colors.black.withValues(alpha: 0.2) : Colors.grey.shade100,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx),
-            child: Text(
-              'Hủy',
-              style: TextStyle(
-                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () async {
-              final name = textController.text.trim();
-              if (name.isEmpty) {
-                AppToast.showError(context, 'Vui lòng nhập tên sổ');
-                return;
-              }
-              Navigator.pop(dialogCtx);
-
-              final user = ref.read(authStateProvider).value;
-              if (user == null) {
-                AppToast.showError(context, 'Vui lòng đăng nhập để tạo sổ nhóm');
-                return;
-              }
-
-              try {
-                final ledgerService = ref.read(ledgerServiceProvider);
-                final newLedger = await ledgerService.createSharedLedger(
-                  name: name,
-                  ownerUid: user.uid,
-                  ownerName: user.displayName ?? 'Trưởng sổ',
-                );
-
-                await ref.read(activeLedgerIdProvider.notifier).setLedgerId(newLedger.id);
-
-                if (context.mounted) {
-                  Navigator.pop(context); // Close bottom sheet
-                  AppToast.showSuccess(context, 'Đã tạo sổ "${newLedger.name}"');
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  AppToast.showError(context, 'Không thể tạo sổ: $e');
-                }
-              }
-            },
-            child: const Text('Tạo sổ'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -231,69 +129,28 @@ class _LedgerPickerSheetState extends ConsumerState<LedgerPickerSheet> {
                 const SizedBox(height: 16),
                 const Divider(height: 1),
                 const SizedBox(height: 16),
-                // Action options
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          side: BorderSide(
-                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                          ),
-                        ),
-                        onPressed: () => _showCreateLedgerDialog(context),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(
-                          'Tạo sổ mới',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          side: BorderSide(
-                            color: isDark ? Colors.white24 : Colors.black12,
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(context);
-                          context.push('/ledgers/join');
-                        },
-                        icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                        label: Text(
-                          'Nhập mã mời',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextButton(
+                // Single action link: Quản lý nhóm (G12.3)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                   onPressed: () {
                     Navigator.pop(context);
-                    context.push('/ledgers');
+                    ref.read(homeTabIndexProvider.notifier).setIndex(3);
                   },
-                  child: Text(
-                    'Quản lý tất cả sổ chi tiêu',
+                  icon: Icon(
+                    Icons.groups_rounded,
+                    size: 20,
+                    color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                  ),
+                  label: Text(
+                    'Quản lý nhóm',
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
                     ),
                   ),
                 ),
