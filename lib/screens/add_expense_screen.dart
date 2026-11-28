@@ -24,6 +24,7 @@ import '../widgets/date_time_picker_sheet.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glass_text_field.dart';
 import '../widgets/gradient_background.dart';
+import '../widgets/ledger_picker_sheet.dart';
 import '../widgets/money_field.dart';
 
 class AddExpenseScreen extends ConsumerStatefulWidget {
@@ -256,7 +257,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
       }
 
       if (mounted) {
-        AppToast.showSuccess(context, 'Đã lưu khoản chi');
+        final activeLedger = ref.read(activeLedgerProvider).value;
+        final ledgerName = activeLedger?.name ?? 'Sổ cá nhân';
+        AppToast.showSuccess(context, 'Đã lưu vào sổ $ledgerName');
         // Return to main list screen
         context.go('/');
       }
@@ -275,6 +278,8 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeLedger = ref.watch(activeLedgerProvider).value;
+    final ledgerName = activeLedger?.name ?? 'Sổ cá nhân';
 
     return PopScope(
       canPop: false,
@@ -312,13 +317,70 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                   ),
                 ),
 
-              // Scrollable Form content (stays usable with keyboard open - 2.12 d)
+                // Scrollable Form content (stays usable with keyboard open - 2.12 d)
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Target Ledger Indicator (T3)
+                      InkWell(
+                        key: const Key('add_expense_target_ledger_selector'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => const LedgerPickerSheet(),
+                          );
+                        },
+                        child: GlassCard(
+                          borderRadius: 16,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          child: Row(
+                            children: [
+                              Icon(
+                                activeLedger?.isShared == true
+                                    ? Icons.groups_rounded
+                                    : Icons.person_outline_rounded,
+                                size: 18,
+                                color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Ghi vào: $ledgerName',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? AppColors.darkTextPrimary
+                                        : AppColors.lightTextPrimary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                'Đổi',
+                                style: AppTextStyles.caption.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
                       // Photo Preview with Watermark & "Chụp lại" button (2.12 d)
                       Stack(
                         children: [

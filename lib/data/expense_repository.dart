@@ -74,6 +74,15 @@ class ExpenseRepository {
     if (expense.takenAt > now) {
       throw ArgumentError('Không thể chọn thời điểm trong tương lai');
     }
+    await _insertInternal(expense);
+  }
+
+  /// Inserts a cloud-pulled expense record locally without rejecting minor clock skew.
+  Future<void> insertFromCloud(Expense expense) async {
+    await _insertInternal(expense);
+  }
+
+  Future<void> _insertInternal(Expense expense) async {
     final db = await _db;
     final effectiveLedgerId = expense.ledgerId ?? _activeLedgerId;
     final toInsert = expense.copyWith(

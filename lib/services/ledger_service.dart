@@ -101,6 +101,35 @@ class LedgerService {
     return all.where((l) => l.isMember(uid) || l.isOwner(uid)).toList();
   }
 
+  /// Merges a cloud ledger document into local SQLite, preserving [lastPulledAt]
+  /// and applying last-write-wins by [updatedAt].
+  Future<bool> mergeCloudLedger(Ledger cloudLedger) async {
+    final db = await _db;
+    final existingRows = await db.query(
+      LocalDb.tableLedgers,
+      where: 'id = ?',
+      whereArgs: [cloudLedger.id],
+      limit: 1,
+    );
+
+    DateTime? preservedLastPulledAt;
+    if (existingRows.isNotEmpty) {
+      final localLedger = Ledger.fromMap(existingRows.first);
+      preservedLastPulledAt = localLedger.lastPulledAt;
+      if (localLedger.updatedAt.isAfter(cloudLedger.updatedAt)) {
+        return false;
+      }
+    }
+
+    final toSave = cloudLedger.copyWith(lastPulledAt: preservedLastPulledAt);
+    await db.insert(
+      LocalDb.tableLedgers,
+      toSave.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return true;
+  }
+
   /// Synchronizes user ledgers from Firestore into SQLite.
   Future<List<Ledger>> syncUserLedgersFromCloud(String uid) async {
     if (_fs == null) {
@@ -111,16 +140,12 @@ class LedgerService {
       final snap = await _fs!
           .collection('ledgers')
           .where('memberUids', arrayContains: uid)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 15));
 
-      final db = await _db;
       for (final doc in snap.docs) {
         final cloudLedger = Ledger.fromFirestoreMap(doc.data(), doc.id);
-        await db.insert(
-          LocalDb.tableLedgers,
-          cloudLedger.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await mergeCloudLedger(cloudLedger);
       }
       notifyChanged();
     } catch (_) {}

@@ -1,6 +1,7 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/settings_store.dart';
 import '../models/expense.dart';
@@ -111,6 +112,7 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
         : 'Chưa đồng bộ lần nào';
 
     final hasFailed = _pendingExpenses.any((e) => e.syncStatus == 'failed');
+    final ledgers = ref.watch(userLedgersProvider).value ?? [];
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.75,
@@ -119,7 +121,9 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
       ),
-      child: Column(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Drag handle
@@ -163,6 +167,24 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
               color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
             ),
           ),
+          if (ledgers.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ...ledgers.map((l) {
+              final pullText = l.lastPulledAt != null
+                  ? 'Cập nhật từ máy chủ lúc ${AppDateFormat.formatTime(l.lastPulledAt!.millisecondsSinceEpoch)}'
+                  : 'Chưa cập nhật từ máy chủ';
+              return Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '${l.name}: $pullText',
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 12,
+                    color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                  ),
+                ),
+              );
+            }),
+          ],
           const SizedBox(height: 16),
 
           // Action buttons
@@ -248,18 +270,20 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
                 ? const Center(child: CircularProgressIndicator())
                 : _pendingExpenses.isEmpty
                     ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.cloud_done_rounded, size: 48, color: isDark ? AppColors.darkSuccess : AppColors.lightSuccess),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Tất cả dữ liệu đã được đồng bộ',
-                              style: AppTextStyles.body.copyWith(
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.cloud_done_rounded, size: 48, color: isDark ? AppColors.darkSuccess : AppColors.lightSuccess),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Tất cả dữ liệu đã được đồng bộ',
+                                style: AppTextStyles.body.copyWith(
+                                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       )
                     : ListView.separated(
@@ -309,6 +333,7 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
                       ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../data/expense_providers.dart';
 import '../services/camera_service.dart';
 import '../services/location_service.dart';
 import '../services/permission_service.dart';
@@ -10,15 +12,16 @@ import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
 import '../widgets/buttons.dart';
+import '../widgets/ledger_picker_sheet.dart';
 
-class CameraScreen extends StatefulWidget {
+class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({super.key});
 
   @override
-  State<CameraScreen> createState() => _CameraScreenState();
+  ConsumerState<CameraScreen> createState() => _CameraScreenState();
 }
 
-class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver {
+class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBindingObserver {
   final CameraService _cameraService = CameraService();
   LocationData _locationData = const LocationData();
   bool _isLoading = true;
@@ -244,6 +247,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
 
     final controller = _cameraService.controller!;
+    final activeLedger = ref.watch(activeLedgerProvider).value;
+    final ledgerName = activeLedger?.name ?? 'Sổ cá nhân';
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -351,6 +356,48 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                             },
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: GestureDetector(
+                        key: const Key('camera_target_ledger_selector'),
+                        onTap: () {
+                          showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => const LedgerPickerSheet(),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.book_outlined, size: 14, color: Colors.white70),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Ghi vào: $ledgerName',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.expand_more_rounded, size: 16, color: Colors.white70),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

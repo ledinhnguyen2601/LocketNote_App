@@ -13,6 +13,7 @@ import '../models/ledger.dart';
 import '../services/auth_service.dart';
 import '../services/invite_service.dart';
 import '../services/ledger_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/text_styles.dart';
 import '../utils/date_format.dart';
@@ -59,6 +60,10 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
   // Filter state for Tab 4 (Lịch sử)
   String? _selectedMemberUid;
   String? _selectedAction;
+
+  // Pull status state (T4)
+  bool _isRefreshingPull = false;
+  String? _lastPullResultText;
 
   @override
   void initState() {
@@ -161,6 +166,31 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
     if (mounted) {
       AppToast.showSuccess(context, 'Đã chọn sổ "${ledger.name}"');
       Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _handleForcePull(Ledger ledger) async {
+    final user = ref.read(authStateProvider).value;
+    if (user == null || _isRefreshingPull) return;
+    setState(() {
+      _isRefreshingPull = true;
+      _lastPullResultText = null;
+    });
+    try {
+      final received = await ref.read(syncEngineProvider).forcePullLedger(ledger.id, user.uid);
+      if (mounted) {
+        final msg = 'Đã nhận $received tài liệu từ máy chủ';
+        setState(() {
+          _isRefreshingPull = false;
+          _lastPullResultText = msg;
+        });
+        AppToast.showSuccess(context, msg);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isRefreshingPull = false);
+        AppToast.showError(context, 'Không thể làm mới sổ: $e');
+      }
     }
   }
 
@@ -297,6 +327,41 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
           label: 'Xem sổ này',
           icon: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
           onPressed: () => _handleSelectAsActive(ledger),
+        ),
+        const SizedBox(height: 12),
+
+        // Pull status & manual refresh button (T4)
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                ledger.lastPulledAt != null
+                    ? 'Cập nhật từ máy chủ lúc ${AppDateFormat.formatTime(ledger.lastPulledAt!.millisecondsSinceEpoch)}'
+                    : 'Chưa cập nhật từ máy chủ',
+                style: AppTextStyles.caption.copyWith(
+                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                ),
+              ),
+              if (_lastPullResultText != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _lastPullResultText!,
+                  style: AppTextStyles.caption.copyWith(
+                    color: isDark ? AppColors.darkSuccess : AppColors.lightSuccess,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              SecondaryButton(
+                label: _isRefreshingPull ? 'Đang làm mới...' : 'Làm mới sổ này',
+                icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                onPressed: _isRefreshingPull ? null : () => _handleForcePull(ledger),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 24),
 

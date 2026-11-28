@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/router.dart';
+import 'data/settings_store.dart';
 import 'screens/firebase_error_screen.dart';
+import 'services/auth_service.dart';
+import 'services/connectivity_service.dart';
+import 'services/ledger_service.dart';
+import 'services/sync_engine.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 
-class LocketNoteApp extends ConsumerWidget {
+class LocketNoteApp extends ConsumerStatefulWidget {
   final String? firebaseInitError;
 
   const LocketNoteApp({
@@ -15,7 +21,106 @@ class LocketNoteApp extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LocketNoteApp> createState() => _LocketNoteAppState();
+}
+
+class _LocketNoteAppState extends ConsumerState<LocketNoteApp>
+    with WidgetsBindingObserver {
+  ProviderSubscription<AsyncValue<AppUser?>>? _authSub;
+  ProviderSubscription<AsyncValue<bool>>? _onlineSub;
+  StreamSubscription<void>? _ledgerChangesSub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
+    if (widget.firebaseInitError == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final user = ref.read(authStateProvider).value;
+        if (user != null) {
+          ref.read(syncEngineProvider).startUserForegroundListeners(user.uid);
+        }
+      });
+
+      _authSub = ref.listenManual<AsyncValue<AppUser?>>(
+        authStateProvider,
+        (previous, next) {
+          final prevUid = previous?.value?.uid;
+          final nextUser = next.value;
+          if (nextUser != null && nextUser.uid != prevUid) {
+            final engine = ref.read(syncEngineProvider);
+            engine.startUserForegroundListeners(nextUser.uid);
+            _triggerSync(nextUser);
+          } else if (nextUser == null && prevUid != null) {
+            ref.read(syncEngineProvider).stopForegroundListener();
+          }
+        },
+      );
+
+      _onlineSub = ref.listenManual<AsyncValue<bool>>(
+        isOnlineProvider,
+        (previous, next) {
+          if (next.value == true && previous?.value != true) {
+            final user = ref.read(authStateProvider).value;
+            if (user != null) {
+              ref.read(syncEngineProvider).restartUserForegroundListeners(user.uid);
+              _triggerSync(user);
+            }
+          }
+        },
+      );
+
+      _ledgerChangesSub = LedgerService.changes.listen((_) {
+        if (!mounted) return;
+        final user = ref.read(authStateProvider).value;
+        if (user != null) {
+          ref.read(syncEngineProvider).refreshUserForegroundListeners(user.uid);
+        }
+      });
+    }
+  }
+
+  void _triggerSync(AppUser user) {
+    final settings = ref.read(settingsProvider);
+    ref.read(syncEngineProvider).syncNow(
+          user: user,
+          settings: settings,
+          isManual: false,
+          onSyncSuccess: (timestamp) {
+            if (mounted) {
+              ref.read(settingsProvider.notifier).setLastSyncAt(timestamp);
+            }
+          },
+        );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.firebaseInitError != null) return;
+    final user = ref.read(authStateProvider).value;
+    if (state == AppLifecycleState.resumed) {
+      if (user != null) {
+        ref.read(syncEngineProvider).restartUserForegroundListeners(user.uid);
+        _triggerSync(user);
+      }
+    } else if (state == AppLifecycleState.paused) {
+      ref.read(syncEngineProvider).stopForegroundListener();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _authSub?.close();
+    _onlineSub?.close();
+    _ledgerChangesSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
 
     const localizationsDelegates = [
@@ -28,7 +133,7 @@ class LocketNoteApp extends ConsumerWidget {
       Locale('en', 'US'),
     ];
 
-    if (firebaseInitError != null) {
+    if (widget.firebaseInitError != null) {
       return MaterialApp(
         title: 'Locket Note',
         debugShowCheckedModeBanner: false,
@@ -39,7 +144,7 @@ class LocketNoteApp extends ConsumerWidget {
         localizationsDelegates: localizationsDelegates,
         supportedLocales: supportedLocales,
         home: FirebaseInitErrorScreen(
-          error: firebaseInitError!,
+          error: widget.firebaseInitError!,
         ),
       );
     }

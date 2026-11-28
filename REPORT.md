@@ -1661,3 +1661,91 @@ Self-test summary: 6 passed, 0 failed.
 
 
 
+
+---
+
+## Sync-pull round
+
+### CONTRACT
+- I edit only files matched by tools\round_allowlist.txt. I do not edit tools\, .git\hooks, firestore.rules, pubspec.yaml, SPEC.md or any existing test file.
+- I do not set GUARD_TOOLING, do not use --no-verify, do not rewrite history.
+- I do not add or upgrade packages, add DB migrations, rename fields or change the Firestore data model.
+- I do not rewrite, replace or re-architect the sync engine, the repository or the merge engine: only minimal, targeted changes.
+- I do not use fake data, hard-coded values, mocks inside app code or fake success messages.
+- I do not fix or change anything that is not listed in tasks T1 to T6. Other problems go to SUGGESTIONS.
+- If I am blocked I write BLOCKED with the reason and stop. I do not ask questions and I do not improvise.
+- Limits: at most 10 non-test files changed, at most 1 release build.
+
+### ROOT CAUSE (T1)
+1. **Where the pull of ledger documents is implemented and when it runs**:
+   - Implemented in `LedgerService.syncUserLedgersFromCloud(String uid)` at `lib/services/ledger_service.dart:105-129` (queries `ledgers` where `memberUids` `arrayContains: uid`, inserts into `LocalDb.tableLedgers`, and calls `LedgerService.notifyChanged()`).
+   - It is **only** called inside `LedgerService.watchUserLedgers(String uid)` at `lib/services/ledger_service.dart:136`, which has **zero callers** anywhere in `lib/`.
+   - Therefore, it does **not** run at:
+     - **Login**: `lib/screens/login_screen.dart:40-46` only calls `claimUnassignedExpenses`.
+     - **App start**: `lib/screens/main_home_screen.dart:58-66` calls `_triggerAutoSync()` -> `SyncEngine.syncNow()` (`lib/services/sync_engine.dart:115`), which does not call `syncUserLedgersFromCloud`.
+     - **Resume**: `lib/screens/main_home_screen.dart:118-124` calls `_triggerAutoSync()` -> `SyncEngine.syncNow()`, which does not pull ledger documents.
+     - **After create or join**: `lib/screens/ledgers_screen.dart:111-125` creates locally and pushes; `lib/screens/join_ledger_screen.dart:97-112` -> `InviteService.joinLedgerWithCode` (`lib/services/invite_service.dart:268-292`) fetches only the joined ledger doc.
+     - **On ledger switch**: `lib/widgets/ledger_picker_sheet.dart:183-186` and `lib/screens/ledger_detail_screen.dart:158-165` only update `activeLedgerIdProvider`.
+2. **Where remote ledger members are merged into the local ledger table**:
+   - In `LedgerService.syncUserLedgersFromCloud(String uid)` at `lib/services/ledger_service.dart:117-124` via `db.insert(LocalDb.tableLedgers, cloudLedger.toMap(), conflictAlgorithm: ConflictAlgorithm.replace)` (which also resets `lastPulledAt` to `null` because `Ledger.fromFirestoreMap` at `lib/models/ledger.dart:246` sets `lastPulledAt: null`).
+   - Additionally, `userLedgersProvider` (`lib/data/expense_providers.dart:95-104`) and `activeLedgerProvider` (`lib/data/expense_providers.dart:64-92`) only watch `expenseUpdateSignalProvider` (`ExpenseRepository.changes`), not `LedgerService.changes`, so even if `LedgerService.notifyChanged()` were called, UI providers would not rebuild.
+3. **Where remote expenses are merged into SQLite and which filters can drop them**:
+   - Merged in `SyncEngine.mergeCloudExpense(Expense incoming)` at `lib/services/sync_engine.dart:460-492`, which calls `MergeEngine.evaluate(local: local, incoming: incoming)` (`lib/services/sync_engine.dart:27-61`).
+   - **Drop/skip risks**:
+     - `ExpenseRepository.insert` (`lib/data/expense_repository.dart:74`) throws `ArgumentError` if `expense.takenAt > now`, which drops a remote expense if the other phone's clock is even slightly ahead (within Firestore's 5-minute skew tolerance).
+     - `SyncEngine.catchUpUserLedgers` (`lib/services/sync_engine.dart:509-515`) sets `lastPulledAt = now` even when `FirestoreService.catchUpExpenses` (`lib/services/firestore_service.dart:324-347`) fails and returns `[]`, permanently skipping expenses updated before `now`.
+     - `SyncEngine.syncNow` (`lib/services/sync_engine.dart:149-161`) returns early if automatic sync is disabled for the current network type, skipping `catchUpUserLedgers` (`lib/services/sync_engine.dart:435`).
+     - UI queries (`ExpenseRepository.getExpensesForMonth`, `getExpensesForToday`, etc.) filter by `_applyLedgerOrOwnerFilter` (`lib/data/expense_repository.dart:48-69`), so shared-ledger expenses only appear in the list when `activeLedgerIdProvider` is set to that shared ledger (which defaults to `personal_<uid>` in `lib/data/expense_providers.dart:23`).
+4. **Whether any Firestore snapshot listener or catch-up query (`updatedAt > lastPulledAt`) exists for each ledger of the user**:
+   - **Catch-up query**: `SyncEngine.catchUpUserLedgers(String uid)` (`lib/services/sync_engine.dart:495-520`) runs `FirestoreService.catchUpExpenses(ledger.id, lastPulledAt)` (`lib/services/firestore_service.dart:324-347`, `.where('updatedAt', isGreaterThan: lastPulledAt)`) for each ledger already in `LocalDb.tableLedgers`, but does **not** pull ledger documents or activity logs (`ledgers/{id}/logs`).
+   - **Snapshot listener**: **No** per-ledger-of-user listener exists. `SyncEngine.startForegroundListener(String ledgerId)` (`lib/services/sync_engine.dart:544-560`) attaches only a single snapshot listener to `ledgers/{activeLedgerId}/expenses` (called from `lib/screens/main_home_screen.dart:64,71,123` only when `!activeId.startsWith('personal_')`), with no snapshot listeners on `ledgers` documents, `logs`, or non-active user ledgers.
+5. **Single most probable root cause**:
+   - Remote ledger membership and shared-ledger updates are never delivered because `LedgerService.syncUserLedgersFromCloud` (`lib/services/ledger_service.dart:105`) is only called inside the unused `LedgerService.watchUserLedgers` (`lib/services/ledger_service.dart:136`), while `SyncEngine.startForegroundListener` (`lib/services/sync_engine.dart:544`) only subscribes to `expenses` of a single non-personal `activeLedgerId` instead of all user ledgers, their ledger documents, and their logs.
+
+### CHANGES (file, what, why)
+1. `lib/services/firestore_service.dart` — Added `fetchUserLedgers`, `fetchLedger`, `watchUserLedgers`, `catchUpActivityLogs`, `watchLedgerLogs`, and optional `throwOnError` on `catchUpExpenses` so `SyncEngine` can listen to ledger documents/logs and avoid advancing `lastPulledAt` when a catch-up query fails.
+2. `lib/services/ledger_service.dart` — Added `mergeCloudLedger` (preserving local `lastPulledAt` and applying last-write-wins by `updatedAt`) and updated `syncUserLedgersFromCloud` to use it with a 15s timeout and `notifyChanged()`.
+3. `lib/data/expense_repository.dart` — Added `insertFromCloud` (preserving existing `insert` signature and future-time guard for local user input) so cloud-pulled expenses with minor device clock skew are not dropped.
+4. `lib/data/expense_providers.dart` — Added `ledgerUpdateSignalProvider` (`LedgerService.changes`) and watched it in `activeLedgerProvider` and `userLedgersProvider` so all UI screens rebuild automatically when remote ledger membership or `lastPulledAt` updates.
+5. `lib/services/sync_engine.dart` — Wired `syncUserLedgersFromCloud` + `catchUpUserLedgers` (expenses + logs, updating `lastPulledAt` only on success), added `forcePullLedger` for manual refresh, replaced single-ledger foreground listener with `startUserForegroundListeners` / `restartUserForegroundListeners` / `refreshUserForegroundListeners` across `ledgers` + every user ledger's `expenses` and `logs`, and marked cloud-deleted expenses `deleted = 1, syncStatus = 'synced'` instead of re-queuing a delete push.
+6. `lib/app.dart` — Converted `LocketNoteApp` to `ConsumerStatefulWidget` with `WidgetsBindingObserver` to start/restart `SyncEngine` foreground listeners and catch-up sync on login, app start, `AppLifecycleState.resumed`, connectivity return, and `LedgerService.changes` (after create/join), and stop listeners on `paused`/logout.
+7. `lib/screens/camera_screen.dart` — Converted to `ConsumerStatefulWidget` and added `"Ghi vào: <ledger name>"` selector pill opening `LedgerPickerSheet` before capture.
+8. `lib/screens/add_expense_screen.dart` — Added `"Ghi vào: <ledger name>"` selector card opening `LedgerPickerSheet` before saving, and updated save toast to `"Đã lưu vào sổ <ledger name>"`.
+9. `lib/screens/ledger_detail_screen.dart` — Added `"Cập nhật từ máy chủ lúc HH:mm"` status text and `"Làm mới sổ này"` button calling `forcePullLedger` and displaying the received document count.
+10. `lib/screens/sync_sheet.dart` — Added per-ledger `"Cập nhật từ máy chủ lúc HH:mm"` status lines in `Trung tâm đồng bộ` and wrapped empty-state content in `SingleChildScrollView` + `Material(type: MaterialType.transparency)` to prevent overflow/Material assertion issues.
+11. New test files (T5): `test/unit/pull_sync_test.dart`, `test/widget/target_ledger_indicator_test.dart`, `test/widget/pull_status_test.dart`.
+
+### EVIDENCE per task
+- **T1 (Root Cause)**: Completed read-only analysis in `ROOT CAUSE (T1)` above, citing exact file paths and line numbers (`LedgerService.syncUserLedgersFromCloud` at `lib/services/ledger_service.dart:105`, `LedgerService.watchUserLedgers` at `lib/services/ledger_service.dart:136`, `SyncEngine.startForegroundListener` at `lib/services/sync_engine.dart:544`).
+- **T2 (Fix the Pull) & T5 (Unit Tests)**: `test/unit/pull_sync_test.dart` — **5/5 passed**:
+  - `Remote member added to ledger document updates local member count` — PASS
+  - `Remote expense of another member appears in local list and per-member totals` — PASS
+  - `Remote delete request marks the local expense` — PASS
+  - `Expense saved in shared ledger carries ledgerId and pushes to ledgers/{id}/expenses` — PASS
+  - `Same expense is not duplicated after repeated catch-up` — PASS
+- **T3 (Target Ledger Indicator)**: `test/widget/target_ledger_indicator_test.dart` — **1/1 passed**:
+  - `AddExpenseScreen displays "Ghi vào: Trọ" and opens LedgerPickerSheet on tap` — PASS
+- **T4 (Pull Status)**: `test/widget/pull_status_test.dart` — **2/2 passed**:
+  - `LedgerDetailScreen shows last pull time and "Làm mới sổ này" button` — PASS
+  - `SyncSheet shows per-ledger last-pull time` — PASS
+
+### NOT VERIFIED (needs two real phones)
+- Live end-to-end two-phone Firestore sync on `ledgers/3dbd0865-ca49-4d5d-addd-2943a7f887bb` ("Trọ") between Phone A (owner) and Phone B (member), including real-time member count update from `1/5` to `2/5` on Phone A and cross-device expense + imgBB photo display.
+- `CameraScreen` target-ledger selector pill interaction on physical camera hardware (camera plugin requires a real device).
+- `ExpenseDetailScreen` edit-expense sheet (`_showEditSheet`) target-ledger indicator (see `QUESTIONS`).
+
+### SUGGESTIONS (not done)
+- Add `lib/screens/expense_detail_screen.dart` to a future allowlist if the target-ledger indicator (`"Ghi vào: <ledger name>"`) and toast (`"Đã lưu vào sổ <ledger name>"`) are also desired inside `_showEditSheet`.
+- Add `lib/screens/main_home_screen.dart` to a future allowlist to remove its legacy single-ledger `startForegroundListener(activeId)` calls (currently harmless/idempotent alongside `app.dart`'s multi-ledger listeners).
+- Consider upgrading `ExpenseTile` from `Image.network` to a disk-cached image widget if offline viewing of other members' thumbnails is desired beyond Flutter's in-memory image cache.
+
+### QUESTIONS
+- `lib/screens/expense_detail_screen.dart` (which contains `_showEditSheet` for editing an expense) is not in `tools\round_allowlist.txt`. Per CONTRACT (`I edit only files matched by tools\round_allowlist.txt`), it was left untouched; T3 was implemented on `camera_screen.dart` and `add_expense_screen.dart`. Should a follow-up allowlist include `expense_detail_screen.dart`?
+
+### MANUAL TEST LIST for the user
+1. Install the new release APK on **Phone A (owner)** and **Phone B (member)**, both signed in and online.
+2. On **Phone A**, open **Nhóm** -> **Trọ**: verify member count updates automatically to **2/5 thành viên** with both member names, and `Cập nhật từ máy chủ lúc HH:mm` appears.
+3. On **Phone A**, tap **Chụp**, verify `"Ghi vào: Trọ"` pill appears on Camera and Add Expense screens, save an expense, and verify toast `"Đã lưu vào sổ Trọ"`.
+4. On **Phone B**, verify Phone A's expense and photo appear automatically in **Trọ** without restarting the app, and per-member totals update.
+5. On **Phone B**, create an expense in **Trọ**; on **Phone A**, verify it appears automatically (and if offline then reconnected, verify catch-up on resume/reconnect or via **"Làm mới sổ này"**).
+6. On **Phone B**, send a delete request on an expense; verify **Phone A** receives the delete-request badge/marker and can approve/reject it, syncing back to **Phone B**.
