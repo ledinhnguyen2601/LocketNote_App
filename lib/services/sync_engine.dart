@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart';
 import '../data/expense_repository.dart';
 import '../data/local_db.dart';
 import '../models/activity_log.dart';
@@ -12,6 +13,7 @@ import '../models/ledger.dart';
 import 'auth_service.dart';
 import 'firestore_service.dart';
 import 'imgbb_service.dart';
+import 'ledger_service.dart';
 import 'location_service.dart';
 
 enum MergeOutcome {
@@ -86,6 +88,10 @@ class SyncEngine {
   final ImgbbService _imgbb;
   final FirestoreService _firestore;
   final Connectivity _connectivity;
+  final LedgerService _ledgerService;
+  final Database? _mockDb;
+
+  Future<Database> get _db async => _mockDb ?? await LocalDb.database;
 
   bool _isSyncing = false;
   SyncStatusInfo _currentStatus = const SyncStatusInfo();
@@ -104,10 +110,14 @@ class SyncEngine {
     ImgbbService? imgbb,
     FirestoreService? firestore,
     Connectivity? connectivity,
+    LedgerService? ledgerService,
+    Database? mockDb,
   })  : _repo = repo ?? ExpenseRepository(),
         _imgbb = imgbb ?? ImgbbService(),
         _firestore = firestore ?? FirestoreService(),
-        _connectivity = connectivity ?? Connectivity();
+        _connectivity = connectivity ?? Connectivity(),
+        _ledgerService = ledgerService ?? LedgerService(mockDb: mockDb),
+        _mockDb = mockDb;
 
   bool get isSyncing => _isSyncing;
 
@@ -185,7 +195,7 @@ class SyncEngine {
       }
 
       try {
-        final db = await LocalDb.database;
+        final db = await _db;
         final ledgerRows = await db.query(LocalDb.tableLedgers);
         final ownedLedgers = ledgerRows
             .map((r) => Ledger.fromMap(r))
@@ -431,6 +441,9 @@ class SyncEngine {
       // 5. Sync pending activity logs (G4)
       await _syncPendingActivityLogs();
 
+      // 5.5 Pull user ledger documents (members, memberUids, name) from Firestore
+      await _ledgerService.syncUserLedgersFromCloud(user.uid);
+
       // 6. Catch-up query on resume/start: updatedAt > lastPulledAt (G7)
       await catchUpUserLedgers(user.uid);
 
@@ -464,7 +477,7 @@ class SyncEngine {
     switch (outcome) {
       case MergeOutcome.applyIncoming:
         if (local == null) {
-          await _repo.insert(incoming.copyWith(syncStatus: 'synced'));
+          await _repo.insertFromCloud(incoming.copyWith(syncStatus: 'synced'));
         } else {
           // Keep local image paths if cloud record does not have local filesystem paths
           final merged = incoming.copyWith(
@@ -472,7 +485,7 @@ class SyncEngine {
             localThumbPath: local.localThumbPath,
             syncStatus: 'synced',
           );
-          final db = await LocalDb.database;
+          final db = await _db;
           await db.update(
             LocalDb.tableExpenses,
             merged.toMap(),
@@ -483,7 +496,18 @@ class SyncEngine {
         }
         break;
       case MergeOutcome.deleteLocal:
-        await _repo.softDelete(incoming.id);
+        final db = await _db;
+        await db.update(
+          LocalDb.tableExpenses,
+          {
+            'deleted': 1,
+            'syncStatus': 'synced',
+            'updatedAt': incoming.updatedAt,
+          },
+          where: 'id = ?',
+          whereArgs: [incoming.id],
+        );
+        ExpenseRepository.notifyChanged();
         break;
       case MergeOutcome.keepLocal:
         // Local is authoritative or newer; keep local state pending to sync back
@@ -491,38 +515,117 @@ class SyncEngine {
     }
   }
 
-  /// Catch-up query on resume & start: queries Firestore expenses with updatedAt > lastPulledAt (G7).
-  Future<void> catchUpUserLedgers(String uid) async {
+  /// Merges a list of cloud activity logs into local SQLite.
+  Future<void> _mergeCloudLogs(List<ActivityLog> logs) async {
+    if (logs.isEmpty) return;
+    final db = await _db;
+    for (final log in logs) {
+      await db.insert(
+        LocalDb.tableActivityLogs,
+        log.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    ExpenseRepository.notifyChanged();
+  }
+
+  /// Catch-up query on resume & start: queries Firestore expenses & logs with updatedAt > lastPulledAt (G7).
+  Future<int> catchUpUserLedgers(String uid) async {
+    int totalPulled = 0;
     try {
-      final db = await LocalDb.database;
+      final db = await _db;
       final rows = await db.query(LocalDb.tableLedgers);
       final ledgers = rows.map((r) => Ledger.fromMap(r)).toList();
       final userLedgers = ledgers.where((l) => l.isMember(uid) || l.isOwner(uid)).toList();
 
+      bool updatedAny = false;
       for (final ledger in userLedgers) {
         final lastPulledAt = ledger.lastPulledAt?.millisecondsSinceEpoch ?? 0;
-        final cloudExpenses = await _firestore.catchUpExpenses(ledger.id, lastPulledAt);
-        for (final exp in cloudExpenses) {
-          await mergeCloudExpense(exp);
-        }
+        try {
+          final cloudExpenses = await _firestore.catchUpExpenses(
+            ledger.id,
+            lastPulledAt,
+            throwOnError: true,
+          );
+          for (final exp in cloudExpenses) {
+            await mergeCloudExpense(exp);
+          }
 
-        final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-        await db.update(
-          LocalDb.tableLedgers,
-          {'lastPulledAt': now},
-          where: 'id = ?',
-          whereArgs: [ledger.id],
-        );
+          final cloudLogs = await _firestore.catchUpActivityLogs(
+            ledger.id,
+            lastPulledAt,
+            throwOnError: true,
+          );
+          await _mergeCloudLogs(cloudLogs);
+
+          totalPulled += cloudExpenses.length + cloudLogs.length;
+
+          final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+          await db.update(
+            LocalDb.tableLedgers,
+            {'lastPulledAt': now},
+            where: 'id = ?',
+            whereArgs: [ledger.id],
+          );
+          updatedAny = true;
+        } catch (e) {
+          debugPrint('SyncEngine catchUp error for ledger ${ledger.id}: $e');
+        }
+      }
+      if (updatedAny) {
+        LedgerService.notifyChanged();
       }
     } catch (e) {
       debugPrint('SyncEngine catchUpUserLedgers error: $e');
     }
+    return totalPulled;
+  }
+
+  /// Forces a pull of ledger metadata, expenses, and logs for [ledgerId].
+  /// Returns the number of documents received from Firestore.
+  Future<int> forcePullLedger(String ledgerId, String uid) async {
+    int count = 0;
+    final db = await _db;
+
+    final cloudLedger = await _firestore.fetchLedger(ledgerId);
+    if (cloudLedger != null) {
+      await _ledgerService.mergeCloudLedger(cloudLedger);
+      count += 1;
+    }
+
+    final cloudExpenses = await _firestore.catchUpExpenses(
+      ledgerId,
+      0,
+      throwOnError: true,
+    );
+    for (final exp in cloudExpenses) {
+      await mergeCloudExpense(exp);
+    }
+    count += cloudExpenses.length;
+
+    final cloudLogs = await _firestore.catchUpActivityLogs(
+      ledgerId,
+      0,
+      throwOnError: true,
+    );
+    await _mergeCloudLogs(cloudLogs);
+    count += cloudLogs.length;
+
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await db.update(
+      LocalDb.tableLedgers,
+      {'lastPulledAt': now},
+      where: 'id = ?',
+      whereArgs: [ledgerId],
+    );
+    LedgerService.notifyChanged();
+    return count;
   }
 
   /// Pushes un-synced activity logs from SQLite to Firestore (G4).
   Future<void> _syncPendingActivityLogs() async {
     try {
-      final db = await LocalDb.database;
+      final db = await _db;
       final rows = await db.query(
         LocalDb.tableActivityLogs,
         orderBy: 'createdAt ASC',
@@ -537,33 +640,125 @@ class SyncEngine {
     }
   }
 
-  StreamSubscription<List<Expense>>? _foregroundSubscription;
-  String? _listeningLedgerId;
+  StreamSubscription<List<Ledger>>? _ledgersSubscription;
+  final Map<String, StreamSubscription<List<Expense>>> _expenseSubscriptions = {};
+  final Map<String, StreamSubscription<List<ActivityLog>>> _logSubscriptions = {};
+  String? _listeningUid;
 
-  /// Starts listening to realtime Firestore snapshot stream for active ledger while in foreground (G7).
-  void startForegroundListener(String ledgerId) {
-    if (_listeningLedgerId == ledgerId && _foregroundSubscription != null) {
+  /// Starts realtime Firestore snapshot listeners for the user's ledger documents,
+  /// and for expenses + logs of every ledger the user belongs to while in foreground.
+  void startUserForegroundListeners(String uid) {
+    if (_listeningUid == uid && _ledgersSubscription != null) {
       return;
     }
     stopForegroundListener();
-    _listeningLedgerId = ledgerId;
-    _foregroundSubscription = _firestore.watchLedgerExpenses(ledgerId).listen(
-      (expenses) {
-        for (final exp in expenses) {
-          mergeCloudExpense(exp);
+    _listeningUid = uid;
+
+    // Attach listeners for ledgers already cached in SQLite immediately
+    refreshUserForegroundListeners(uid);
+
+    // Watch Firestore ledgers collection for membership/name changes
+    _ledgersSubscription = _firestore.watchUserLedgers(uid).listen(
+      (cloudLedgers) async {
+        for (final ledger in cloudLedgers) {
+          await _ledgerService.mergeCloudLedger(ledger);
         }
+        LedgerService.notifyChanged();
+        final activeIds = cloudLedgers.map((l) => l.id).toSet()..add('personal_$uid');
+        _reconcileLedgerListeners(activeIds);
       },
       onError: (e) {
-        debugPrint('SyncEngine foreground snapshot error on $ledgerId: $e');
+        debugPrint('SyncEngine foreground ledgers snapshot error: $e');
       },
     );
   }
 
-  /// Stops realtime foreground snapshot listener.
+  /// Restarts all foreground listeners for [uid] (e.g. on app resume or network return).
+  void restartUserForegroundListeners(String uid) {
+    stopForegroundListener();
+    startUserForegroundListeners(uid);
+  }
+
+  /// Ensures all local user ledgers have active expense & log snapshot listeners.
+  Future<void> refreshUserForegroundListeners(String uid) async {
+    if (_listeningUid != uid) return;
+    try {
+      final localLedgers = await _ledgerService.getLocalUserLedgers(uid);
+      final ids = localLedgers.map((l) => l.id).toSet()..add('personal_$uid');
+      _reconcileLedgerListeners(ids);
+    } catch (e) {
+      debugPrint('SyncEngine refreshUserForegroundListeners error: $e');
+    }
+  }
+
+  void _reconcileLedgerListeners(Set<String> targetLedgerIds) {
+    final removedIds = _expenseSubscriptions.keys
+        .where((id) => !targetLedgerIds.contains(id))
+        .toList();
+    for (final id in removedIds) {
+      _expenseSubscriptions.remove(id)?.cancel();
+      _logSubscriptions.remove(id)?.cancel();
+    }
+    for (final id in targetLedgerIds) {
+      _attachLedgerListeners(id);
+    }
+  }
+
+  void _attachLedgerListeners(String ledgerId) {
+    if (!_expenseSubscriptions.containsKey(ledgerId)) {
+      _expenseSubscriptions[ledgerId] = _firestore.watchLedgerExpenses(ledgerId).listen(
+        (expenses) async {
+          for (final exp in expenses) {
+            await mergeCloudExpense(exp);
+          }
+          try {
+            final db = await _db;
+            final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+            await db.update(
+              LocalDb.tableLedgers,
+              {'lastPulledAt': now},
+              where: 'id = ?',
+              whereArgs: [ledgerId],
+            );
+            LedgerService.notifyChanged();
+          } catch (_) {}
+        },
+        onError: (e) {
+          debugPrint('SyncEngine foreground expense snapshot error on $ledgerId: $e');
+        },
+      );
+    }
+
+    if (!_logSubscriptions.containsKey(ledgerId)) {
+      _logSubscriptions[ledgerId] = _firestore.watchLedgerLogs(ledgerId).listen(
+        (logs) async {
+          await _mergeCloudLogs(logs);
+        },
+        onError: (e) {
+          debugPrint('SyncEngine foreground log snapshot error on $ledgerId: $e');
+        },
+      );
+    }
+  }
+
+  /// Starts listening to realtime Firestore snapshot stream for a single ledger (G7).
+  void startForegroundListener(String ledgerId) {
+    _attachLedgerListeners(ledgerId);
+  }
+
+  /// Stops all realtime foreground snapshot listeners.
   void stopForegroundListener() {
-    _foregroundSubscription?.cancel();
-    _foregroundSubscription = null;
-    _listeningLedgerId = null;
+    _ledgersSubscription?.cancel();
+    _ledgersSubscription = null;
+    for (final sub in _expenseSubscriptions.values) {
+      sub.cancel();
+    }
+    _expenseSubscriptions.clear();
+    for (final sub in _logSubscriptions.values) {
+      sub.cancel();
+    }
+    _logSubscriptions.clear();
+    _listeningUid = null;
   }
 
   void dispose() {
@@ -589,7 +784,13 @@ class SyncEngine {
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
   final repo = ref.watch(expenseRepositoryProvider);
-  return SyncEngine(repo: repo);
+  final firestore = ref.watch(firestoreServiceProvider);
+  final ledgerService = ref.watch(ledgerServiceProvider);
+  return SyncEngine(
+    repo: repo,
+    firestore: firestore,
+    ledgerService: ledgerService,
+  );
 });
 
 final syncStatusProvider = StreamProvider<SyncStatusInfo>((ref) {

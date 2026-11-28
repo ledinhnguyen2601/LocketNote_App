@@ -321,7 +321,11 @@ class FirestoreService {
   }
 
   /// Catch-up query on resume & app start: fetches expenses updated after [lastPulledAt] (G7).
-  Future<List<Expense>> catchUpExpenses(String ledgerId, int lastPulledAt) async {
+  Future<List<Expense>> catchUpExpenses(
+    String ledgerId,
+    int lastPulledAt, {
+    bool throwOnError = false,
+  }) async {
     final fs = _instance;
     if (fs == null) return [];
 
@@ -342,8 +346,103 @@ class FirestoreService {
       }).toList();
     } catch (e) {
       debugPrint('FirestoreService catchUpExpenses error: $e');
+      if (throwOnError) rethrow;
       return [];
     }
+  }
+
+  /// Fetches all ledgers where [uid] is in memberUids.
+  Future<List<Ledger>> fetchUserLedgers(String uid) async {
+    final fs = _instance;
+    if (fs == null) return [];
+
+    final snapshot = await fs
+        .collection('ledgers')
+        .where('memberUids', arrayContains: uid)
+        .get()
+        .timeout(const Duration(seconds: 15));
+
+    return snapshot.docs
+        .map((doc) => Ledger.fromFirestoreMap(doc.data(), doc.id))
+        .toList();
+  }
+
+  /// Fetches a single ledger document by [ledgerId].
+  Future<Ledger?> fetchLedger(String ledgerId) async {
+    final fs = _instance;
+    if (fs == null) return null;
+
+    final doc = await fs
+        .collection('ledgers')
+        .doc(ledgerId)
+        .get()
+        .timeout(const Duration(seconds: 15));
+
+    if (!doc.exists || doc.data() == null) return null;
+    return Ledger.fromFirestoreMap(doc.data()!, doc.id);
+  }
+
+  /// Stream of ledger documents where [uid] is in memberUids while app is in foreground.
+  Stream<List<Ledger>> watchUserLedgers(String uid) {
+    final fs = _instance;
+    if (fs == null) return const Stream.empty();
+
+    return fs
+        .collection('ledgers')
+        .where('memberUids', arrayContains: uid)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => Ledger.fromFirestoreMap(doc.data(), doc.id))
+          .toList();
+    });
+  }
+
+  /// Catch-up query for activity logs created after [lastPulledAt].
+  Future<List<ActivityLog>> catchUpActivityLogs(
+    String ledgerId,
+    int lastPulledAt, {
+    bool throwOnError = false,
+  }) async {
+    final fs = _instance;
+    if (fs == null) return [];
+
+    try {
+      final snapshot = await fs
+          .collection('ledgers')
+          .doc(ledgerId)
+          .collection('logs')
+          .where('createdAt', isGreaterThan: lastPulledAt)
+          .get()
+          .timeout(const Duration(seconds: 15));
+
+      return snapshot.docs
+          .map((doc) => ActivityLog.fromFirestoreMap(doc.data(), doc.id))
+          .toList();
+    } catch (e) {
+      debugPrint('FirestoreService catchUpActivityLogs error: $e');
+      if (throwOnError) rethrow;
+      return [];
+    }
+  }
+
+  /// Stream of activity logs for a ledger while app is in foreground.
+  Stream<List<ActivityLog>> watchLedgerLogs(String ledgerId, {int limit = 100}) {
+    final fs = _instance;
+    if (fs == null) return const Stream.empty();
+
+    return fs
+        .collection('ledgers')
+        .doc(ledgerId)
+        .collection('logs')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => ActivityLog.fromFirestoreMap(doc.data(), doc.id))
+          .toList();
+    });
   }
 
   /// Stream of expense changes for the active ledger while app is in foreground (G7).

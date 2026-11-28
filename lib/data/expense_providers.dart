@@ -3,12 +3,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/expense.dart';
 import '../models/ledger.dart';
 import '../services/auth_service.dart';
+import '../services/ledger_service.dart';
 import 'expense_repository.dart';
 import 'local_db.dart';
 
 /// Stream provider emitting whenever any write operation occurs on [ExpenseRepository].
 final expenseUpdateSignalProvider = StreamProvider<void>((ref) {
   return ExpenseRepository.changes;
+});
+
+/// Stream provider emitting whenever any ledger metadata changes in [LedgerService].
+final ledgerUpdateSignalProvider = StreamProvider<void>((ref) {
+  return LedgerService.changes;
 });
 
 /// Notifier managing the currently active ledger ID.
@@ -68,6 +74,7 @@ final activeLedgerProvider = FutureProvider.autoDispose<Ledger?>((ref) async {
 
   // React to repository/ledger updates
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
 
   final db = await LocalDb.database;
   final results = await db.query(
@@ -94,6 +101,7 @@ final activeLedgerProvider = FutureProvider.autoDispose<Ledger?>((ref) async {
 /// Provider listing all ledgers where the current user is owner or member.
 final userLedgersProvider = FutureProvider.autoDispose<List<Ledger>>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final user = ref.watch(authStateProvider).value;
   if (user == null) return [];
 
