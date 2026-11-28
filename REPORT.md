@@ -1,4 +1,4 @@
-﻿# Locket Note - Progress Report
+# Locket Note - Progress Report
 
 ## Checklist
 - [x] S0: Environment setup, Flutter & Android SDK on D:, Git init, project init, packages
@@ -1578,6 +1578,81 @@ In strict adherence to the UI round constraints:
 
 ### 6. Suggestions
 No data layer changes are needed. The repository read queries in `lib/data/ledger_queries.dart` cleanly provide all necessary aggregations without modifying the underlying database schema or sync protocol.
+
+---
+
+# Fence round
+
+### 1. Summary & Scope
+- **Date/Time**: 2026-11-29 00:48 (UTC+7)
+- **Branch**: `fence` -> merged into `master`
+- **Scope**: Tooling only (`tools/guard.ps1`, `tools/release.ps1`, `tools/guard_selftest.ps1`). Zero files in `lib/` or `test/` were touched.
+- **DISK RULE**: Temp directory set to `D:\dev\temp` (`$env:TEMP`, `$env:TMP`).
+
+### 2. Changes Made (F1–F5)
+1. **F1 (`$env:GUARD_TOOLING='1'`)**: Used strictly for this tooling round to unlock protected tooling files during `guard.ps1` checks and `git commit`.
+2. **F2 (`tools/guard.ps1`)**:
+   - **Protected tooling files**: `tools/guard.ps1`, `tools/guard_selftest.ps1`, `tools/round_allowlist.txt`, and `tools/frozen_paths.txt` are blocked unless `$env:GUARD_TOOLING -eq '1'`.
+   - **Per-round allowlist**: Reads `tools/round_allowlist.txt` (when present; or `-AllowlistPath`), ignoring blank/comment lines, and matches forward-slash glob patterns (`*`, `?`, `**`). Always allows `REPORT.md`, `CHANGELOG.md`, `pubspec.yaml`, `pubspec.lock`, and `docs/**` without being listed. Preserves all `STRICT` and `EXTEND-ONLY` (`FROZEN_UNLOCK`) checks.
+   - **`-Tree` switch**: Checks `git -c core.quotePath=false status --porcelain -uall` (modified, staged, and untracked non-ignored files) against protected files, allowlist, and frozen paths.
+   - **`-Files <string[]>` parameter**: Checks a caller-provided list of paths without querying git.
+   - **Output & Exit Code**: Plain English messages; exits with code `1` on any violation and `0` on pass.
+3. **F3 (`tools/release.ps1`)**: Updated Step 2.5 to invoke `tools\guard.ps1 -Tree` before building and abort the release if it fails.
+4. **F4 (`tools/guard_selftest.ps1`)**: Created non-destructive self-test script using `-Files` and temporary allowlists in `D:\dev\temp` covering all 5 required cases.
+
+### 3. Self-Test Output (`tools\guard_selftest.ps1`)
+```text
+=== CASE: (1) File outside allowlist is blocked ===
+
+[ERROR] ALLOWLIST VIOLATION! The following files are outside the round allowlist:
+  - lib/services/unlisted_file.dart (not listed in round allowlist)
+Frozen Guard: FAILED.
+
+[PASS] (1) File outside allowlist is blocked (exit code: 1)
+
+=== CASE: (2) File inside allowlist is allowed ===
+Frozen Guard: PASSED cleanly.
+
+[PASS] (2) File inside allowlist is allowed (exit code: 0)
+
+=== CASE: (3) Protected file without GUARD_TOOLING is blocked ===
+
+[ERROR] PROTECTED TOOLING VIOLATION! The following tooling files are locked:
+  - tools/guard.ps1 (protected tooling file; set $env:GUARD_TOOLING='1' only in tooling rounds)
+
+[ERROR] ALLOWLIST VIOLATION! The following files are outside the round allowlist:
+  - tools/guard.ps1 (not listed in round allowlist)
+Frozen Guard: FAILED.
+
+[PASS] (3) Protected file without GUARD_TOOLING is blocked (exit code: 1)
+
+=== CASE: (4) REPORT.md is always allowed ===
+Frozen Guard: PASSED cleanly.
+
+[PASS] (4) REPORT.md is always allowed (exit code: 0)
+
+=== CASE: (5a) No allowlist: unfrozen/new file is allowed by old behaviour ===
+Frozen Guard: PASSED cleanly.
+
+[PASS] (5a) No allowlist: unfrozen/new file is allowed by old behaviour (exit code: 0)
+
+=== CASE: (5b) No allowlist: STRICT file is still blocked by old behaviour ===
+
+[ERROR] STRICT FROZEN VIOLATION! The following files must NEVER be edited in any phase:
+  - lib/services/auth_service.dart (matches STRICT: lib/services/auth_service.dart)
+Frozen Guard: FAILED.
+
+[PASS] (5b) No allowlist: STRICT file is still blocked by old behaviour (exit code: 1)
+
+Self-test summary: 6 passed, 0 failed.
+```
+
+### 4. Verification Summary
+- `tools\guard_selftest.ps1`: **6 passed, 0 failed** (exit code `0`).
+- `tools\guard.ps1 -Tree` with `$env:GUARD_TOOLING='1'`: **PASSED cleanly** (exit code `0`).
+- `tools\guard.ps1 -Staged` via git `pre-commit` hook with `$env:GUARD_TOOLING='1'`: **PASSED cleanly**.
+- Note: Pre-existing untracked `tools/round_allowlist.txt` (for the upcoming `SYNC-PULL` round) was left untracked in the working tree and not committed to `fence`/`master`.
+
 
 
 
