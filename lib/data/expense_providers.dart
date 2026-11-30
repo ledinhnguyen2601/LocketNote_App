@@ -8,13 +8,19 @@ import 'expense_repository.dart';
 import 'local_db.dart';
 
 /// Stream provider emitting whenever any write operation occurs on [ExpenseRepository].
-final expenseUpdateSignalProvider = StreamProvider<void>((ref) {
-  return ExpenseRepository.changes;
+final expenseUpdateSignalProvider = StreamProvider<int>((ref) async* {
+  var seq = 0;
+  await for (final _ in ExpenseRepository.changes) {
+    yield ++seq;
+  }
 });
 
 /// Stream provider emitting whenever any ledger metadata changes in [LedgerService].
-final ledgerUpdateSignalProvider = StreamProvider<void>((ref) {
-  return LedgerService.changes;
+final ledgerUpdateSignalProvider = StreamProvider<int>((ref) async* {
+  var seq = 0;
+  await for (final _ in LedgerService.changes) {
+    yield ++seq;
+  }
 });
 
 /// Notifier managing the currently active ledger ID.
@@ -115,6 +121,7 @@ final userLedgersProvider = FutureProvider.autoDispose<List<Ledger>>((ref) async
 /// Returns count if current user is owner of active ledger, 0 otherwise.
 final activePendingDeleteRequestsCountProvider = FutureProvider.autoDispose<int>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final activeId = ref.watch(activeLedgerIdProvider);
   final activeLedger = ref.watch(activeLedgerProvider).value;
   final user = ref.watch(authStateProvider).value;
@@ -129,6 +136,7 @@ final activePendingDeleteRequestsCountProvider = FutureProvider.autoDispose<int>
 /// whenever a repository write occurs (insert, update, delete, sync state change).
 final todayExpensesProvider = FutureProvider.autoDispose<List<Expense>>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final repo = ref.watch(expenseRepositoryProvider);
   return repo.getExpensesForToday();
 });
@@ -147,6 +155,7 @@ final todayTotalProvider = Provider.autoDispose<int>((ref) {
 /// Reactive provider tracking pending, syncing, or failed sync records count.
 final pendingSyncCountProvider = FutureProvider.autoDispose<int>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final repo = ref.watch(expenseRepositoryProvider);
   return repo.getPendingSyncCount();
 });

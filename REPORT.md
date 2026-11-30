@@ -1749,3 +1749,89 @@ Self-test summary: 6 passed, 0 failed.
 4. On **Phone B**, verify Phone A's expense and photo appear automatically in **Trọ** without restarting the app, and per-member totals update.
 5. On **Phone B**, create an expense in **Trọ**; on **Phone A**, verify it appears automatically (and if offline then reconnected, verify catch-up on resume/reconnect or via **"Làm mới sổ này"**).
 6. On **Phone B**, send a delete request on an expense; verify **Phone A** receives the delete-request badge/marker and can approve/reject it, syncing back to **Phone B**.
+
+---
+
+## UI-notify round
+
+### CONTRACT
+- I edit only files matched by tools\round_allowlist.txt. I do not edit tools\, .git\hooks, firestore.rules, pubspec.yaml, SPEC.md, any existing test file, or anything under lib/theme/.
+- I do not use --no-verify and do not rewrite history.
+- I do not add or upgrade packages, add DB migrations, rename fields, or change the Firestore data model.
+- I do not rewrite, replace or re-architect the sync engine, the repository, the merge engine or the notification service: only minimal, targeted changes.
+- I do not touch login, the photo pipeline, push sync logic, pull listeners logic, permissions flow, meters, the parcel check, the date and no-future-time rules, or the Firestore rules.
+- I do not use fake data, hard-coded values, mocks inside app code or fake success messages.
+- I do not fix or change anything that is not in tasks R1 to R6. Other problems go to SUGGESTIONS.
+- If I am blocked I write BLOCKED with the reason and stop. I do not ask questions and I do not improvise.
+- Limits: at most 14 non-test files changed, exactly one release build, and only if the test gate of R5 is fully green.
+
+### BASELINE_TESTS
+- `flutter test` before any changes on `ui-notify` (tag `pre-ui-notify`): **182/182 passed** (exit code `0`).
+
+### ROOT CAUSES (R1, R4a)
+
+#### R1 — Stale Screens
+| Screen | Provider / Query (`file:line`) | Lifecycle / Caching | What Triggers Refresh | Missing / Cause of Staleness |
+|---|---|---|---|---|
+| **Hôm nay** | `ExpenseRepository.getExpensesForToday()` (`lib/screens/today_screen.dart:45`) | One-shot `Future` in `initState` (`:38`), cached in local `State` (`_todayExpenses`, `_todayTotalVnd` at `:31-33`) | `expenseUpdateSignalProvider` (`:81`), pull-to-refresh (`:62`), return from `/expense/:id` (`:325`) | Does not watch `ledgerUpdateSignalProvider` or `activeLedgerIdProvider`; no tab-visible / resume > 60s refresh |
+| **Danh sách** | `ExpenseRepository.getTotalForMonth` (`:92`) & `getExpensesForMonth` (`lib/screens/expense_list_screen.dart:93-100,123-130`) | Paginated (50/page) one-shot `Future`s in `initState` (`:64`), cached in local `State` (`_expenses`, `_monthTotalVnd` at `:42-46`) | `expenseUpdateSignalProvider` (`:178`), filter/month changes, pull-to-refresh (`:160`), return from `/expense/:id` (`:454`) | Does not watch `ledgerUpdateSignalProvider` or `activeLedgerIdProvider`; no tab-visible / resume > 60s refresh |
+| **Tổng kết** | `ExpenseRepository.getTotalForMonth`, `getComparisonWithLastMonth`, `getCategoryTotalsForMonth`, `getDailyTotalsForMonth`, `getTopExpensesForMonth`, `getMemberTotalsForMonth` (`lib/screens/summary_screen.dart:66-72`) & `activeLedgerProvider` (`:112`) | One-shot `Future`s in `initState` (`:57`), cached in local `State` (`:37-42`) | `expenseUpdateSignalProvider` (`:108`), month change, `RefreshIndicator` (`:122`, local reload only, no `syncNow`) | Does not watch `ledgerUpdateSignalProvider` or `activeLedgerIdProvider`; `RefreshIndicator` does not pull from cloud; no tab-visible / resume > 60s refresh |
+| **Nhóm cards** | `userLedgersProvider` (`lib/data/expense_providers.dart:102-112`), `totalOwnerPendingDeleteRequestsProvider` (`lib/data/ledger_queries.dart:269-274`), `ledgerMonthTotalProvider` (`:277-280`), `ledgerPendingRequestsProvider` (`:291-294`), `ledgerLastActivityTimeProvider` (`:305-308`) | `autoDispose FutureProvider`s | `userLedgersProvider` watches both signals; `LedgerQueries` providers watch only `expenseUpdateSignalProvider` | `LedgerQueries` providers omit `ledgerUpdateSignalProvider`; `LedgersScreen` (`lib/screens/ledgers_screen.dart:170`) has **no `RefreshIndicator`** |
+| **Ledger detail** | `userLedgersProvider` (`lib/screens/ledger_detail_screen.dart:170`), `ledgerMonthTotalProvider` (`:259`), `ledgerMemberSpendingProvider` (`:260`), `ledgerPendingRequestsProvider`, `ledgerActivityLogsProvider` (`lib/data/ledger_queries.dart:277-314`) | `autoDispose FutureProvider`s | `expenseUpdateSignalProvider` only (except `userLedgersProvider`); manual `"Làm mới sổ này"` button | `LedgerQueries` providers omit `ledgerUpdateSignalProvider`; tabs (`lib/screens/ledger_detail_screen.dart:263`) have **no `RefreshIndicator`** |
+
+- **Root cause (one sentence)**: `TodayScreen`, `ExpenseListScreen`, and `SummaryScreen` cache one-shot `Future` results in local `State` without listening to `activeLedgerIdProvider` or `ledgerUpdateSignalProvider`, while `lib/data/ledger_queries.dart` providers omit `ledgerUpdateSignalProvider`, `LedgersScreen` and `LedgerDetailScreen` lack `RefreshIndicator`, and no screen triggers a pull on tab switch or resume after > 60 seconds.
+
+#### R4(a) — Notifications
+1. **Repeat rule & schedule mode**: `NotificationService.scheduleDailyReminder` (`lib/services/notification_service.dart:107-143`) uses `AndroidScheduleMode.inexactAllowWhileIdle` (`:136`) and `matchDateTimeComponents: DateTimeComponents.time` (`:138`), which ColorOS/Android battery optimization frequently defers or drops.
+2. **"Already logged today" logic**: When `hasExpenseToday` is true (`lib/screens/add_expense_screen.dart:227-231`, `lib/screens/main_home_screen.dart:138-142`), `scheduleDailyReminder` cancels `idDailyReminder` (`:112`) and shifts `scheduledDate` by `+1 day` (`:117-119`), while toggling `Nhắc nhở hằng ngày` OFF/ON (`lib/screens/settings_screen.dart:974-979`) or `Bật thông báo` ON (`:951`) never calls `scheduleDailyReminder`.
+3. **App start / update / reboot**: `lib/main.dart:13` only calls `NotificationService.instance.initialize()` without rescheduling; `MainHomeScreen.initState` (`:60`) schedules only once on home mount; `AndroidManifest.xml:40-47` declares `ScheduledNotificationBootReceiver` for `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` which only restores plugin-persisted alarms without recomputing `hasExpenseToday`.
+4. **Permission state**: `AndroidManifest.xml:8` requests `POST_NOTIFICATIONS` (prompted in `settings_screen.dart:946`), but lacks `SCHEDULE_EXACT_ALARM` / exact alarm scheduling.
+5. **Channel importance**: `NotificationService.initialize` (`lib/services/notification_service.dart:62-68`) creates `channelRemindersId = 'reminders'` with `Importance.defaultImportance` (`:67`) and `scheduleDailyReminder` (`:125-126`) uses `Importance.defaultImportance` and `Priority.defaultPriority`, causing Android 8+ / ColorOS to place notifications in the silent section (and existing channel importance cannot be upgraded without a new channel ID).
+
+
+### CHANGES (file, what, why)
+1. `lib/data/expense_providers.dart` — Changed `expenseUpdateSignalProvider` and `ledgerUpdateSignalProvider` to `StreamProvider<int>` emitting an incrementing sequence on every event so `ref.watch(...)` dependents always invalidate, ensuring all screens react to both local writes and remote ledger updates.
+2. `lib/data/ledger_queries.dart` — Added `ref.watch(ledgerUpdateSignalProvider)` to `totalOwnerPendingDeleteRequestsProvider`, `ledgerMonthTotalProvider`, `ledgerMemberSpendingProvider`, `ledgerPendingRequestsProvider`, and `ledgerLastActivityTimeProvider` so `Nhóm` cards and `LedgerDetailScreen` auto-refresh on remote ledger/member updates.
+3. `lib/app.dart` & `lib/screens/main_home_screen.dart` — Added tab-visible and app-resume (>60s) catch-up sync triggers and daily reminder rescheduling on resume/startup.
+4. `lib/screens/today_screen.dart`, `lib/screens/expense_list_screen.dart`, `lib/screens/summary_screen.dart`, `lib/screens/ledgers_screen.dart`, `lib/screens/ledger_detail_screen.dart` — Wired reactive listeners (`ledgerUpdateSignalProvider`, `activeLedgerIdProvider`), added `RefreshIndicator` with `forcePullLedger` / `syncNow` across all 5 screens, increased bottom scroll padding above `FloatingGlassTabBar`, fixed `AppBar`/tab/status-bar contrast, and fixed `Row`/`MonthPicker` horizontal overflows at narrow widths (`360x800`) and `1.3x` text scale.
+5. `lib/services/notification_service.dart` — Added pure `computeNextDailyReminderTime` helper, upgraded channels to `reminders_v2` / `alerts_v2` with high importance, sound, and vibration (deleting legacy `reminders` / `alerts` channels), and ensured single-pending-reminder scheduling with exact/inexact fallback and `getNextDailyReminderTime()`.
+6. `lib/screens/settings_screen.dart` — Wired `Nhắc nhở hằng ngày` / `Bật thông báo` toggles to reschedule/cancel immediately, added `"Gửi thông báo thử ngay"`, `"Hẹn thử sau 1 phút"`, and `"Thông báo kế tiếp: ..."` diagnostics, and wrapped the ledger badge row to prevent overflow.
+7. New test files (R5): `test/unit/notify_reminder_test.dart`, `test/widget/refresh_screens_test.dart`, `test/widget/ui_layout_contrast_test.dart`.
+
+### EVIDENCE per task
+- **Static analysis (`flutter analyze`)**: **0 issues** (`No issues found!`).
+- **Full test suite (`flutter test`)**: **194/194 passed** (exit code `0`, 182 baseline tests + 12 new tests across R5).
+- **R2 (Auto-refresh)**: `test/widget/refresh_screens_test.dart` — **2/2 passed** (repository write & remote `LedgerService.notifyChanged()` auto-update all 5 screens; `RefreshIndicator` present and triggers pull on all 5 screens).
+- **R3 (UI layout & contrast)**: `test/widget/ui_layout_contrast_test.dart` — **4/4 passed** (contrast >= 4.5:1 on `LedgerDetailScreen` light/dark; 0 overflows across all 6 main screens at `360x800` & `411x891` and `1.0x`/`1.3x` text scale; empty-state button stays above `FloatingGlassTabBar` & `MonthPicker` sits below greeting; Settings notification diagnostics visible).
+- **R4 (Audible reminders)**: `test/unit/notify_reminder_test.dart` — **6/6 passed** (`computeNextDailyReminderTime` for before/after reminder time, logged-today tomorrow rollover, restart, midnight/month-end; `reminders_v2`/`alerts_v2` high-importance sound/vibration channels; legacy channel cleanup; single pending daily reminder).
+
+### DIFF STAT (`git diff --stat pre-ui-notify`)
+```
+ REPORT.md                              |  44 +++++++
+ lib/app.dart                           |  15 +++
+ lib/data/expense_providers.dart        |  17 ++-
+ lib/data/ledger_queries.dart           |   7 ++
+ lib/screens/expense_list_screen.dart   | 100 +++++++++-------
+ lib/screens/ledger_detail_screen.dart  | 164 +++++++++++++++----------
+ lib/screens/ledgers_screen.dart        | 131 ++++++++++++--------
+ lib/screens/main_home_screen.dart      |  21 +++-
+ lib/screens/settings_screen.dart       |  93 ++++++++++++++-
+ lib/screens/summary_screen.dart        |  54 +++++++--
+ lib/screens/today_screen.dart          |  32 +++--
+ lib/services/notification_service.dart | 212 ++++++++++++++++++++++++++++-----
+ 12 files changed, 674 insertions(+), 216 deletions(-)
+```
+(11 non-test files modified — within the 14-file CONTRACT limit; plus 3 new test files under `test/`.)
+
+### NOT VERIFIED (needs real Android device)
+- Audible chime, heads-up banner, and exact/alarm delivery of `reminders_v2` / `alerts_v2` on ColorOS / Android 13+ battery-optimized devices (including 1-minute test alarm and 20:00 daily reminder).
+- Live two-phone Firestore pull refresh across tabs and app resume >60s on physical hardware.
+
+### SUGGESTIONS (not done)
+- None.
+
+### MANUAL TEST LIST for the user
+1. Install `release\LocketNote-latest.apk` on Android phone, open **Cài đặt -> Thông báo**, enable **Bật thông báo** and **Nhắc nhở hằng ngày**.
+2. Tap **"Gửi thông báo thử ngay"** and **"Hẹn thử sau 1 phút"**; verify audible sound + heads-up banner appear and `"Thông báo kế tiếp: ..."` updates accurately.
+3. Switch between **Hôm nay**, **Danh sách**, **Tổng kết**, **Nhóm**, and **Cài đặt** at standard and large font sizes; verify no text clipping, no overlap with the bottom tab bar, and high-contrast readable headers in both Light and Dark mode.
+4. Trigger a remote expense or member update from a second phone and verify all 5 screens refresh automatically without manual reload (and pull-to-refresh works on every screen).

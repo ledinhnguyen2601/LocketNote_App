@@ -38,8 +38,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     _loadTodayExpenses();
   }
 
-  Future<void> _loadTodayExpenses() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadTodayExpenses({bool showLoading = true}) async {
+    if (showLoading && _todayExpenses.isEmpty) {
+      setState(() => _isLoading = true);
+    }
     try {
       final repo = ref.read(expenseRepositoryProvider);
       final list = await repo.getExpensesForToday();
@@ -77,16 +79,22 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Task B1: Auto-update UI whenever ExpenseRepository writes
+    // Task B1 & R2: Auto-update UI on expense writes, ledger updates, or active ledger switch
     ref.listen(expenseUpdateSignalProvider, (_, _) {
-      if (mounted) _loadTodayExpenses();
+      if (mounted) _loadTodayExpenses(showLoading: false);
+    });
+    ref.listen(ledgerUpdateSignalProvider, (_, _) {
+      if (mounted) _loadTodayExpenses(showLoading: false);
+    });
+    ref.listen(activeLedgerIdProvider, (prev, next) {
+      if (mounted && prev != next) _loadTodayExpenses();
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pendingOrdersCount = ref.watch(pendingOrdersCountProvider).value ?? 0;
     final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
-    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
-    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
+    // R3 c: Bottom padding = floating tab bar height (88) + safe area + 16
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 16.0;
 
     return Scaffold(
       extendBody: true,
@@ -97,6 +105,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             onRefresh: _onRefresh,
             child: ListView(
               key: const PageStorageKey('today_screen_list'),
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
               children: [
                 // Top Row: Ledger Switcher + Avatar Button (G12.2, G12.3)
@@ -112,6 +121,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 // Header
                 Text(
                   'Hôm nay, $todayFormatted',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.title.copyWith(
                     color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                   ),
@@ -238,7 +249,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
                                 children: [
                                   Text(
                                     'Quét QR hàng',
@@ -247,8 +261,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                       color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                                     ),
                                   ),
-                                  if (pendingOrdersCount > 0) ...[
-                                    const SizedBox(width: 8),
+                                  if (pendingOrdersCount > 0)
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
@@ -265,7 +278,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                         ),
                                       ),
                                     ),
-                                  ],
                                 ],
                               ),
                               const SizedBox(height: 2),
