@@ -50,3 +50,8 @@ All notable changes to the Locket Note project are documented in this file.
 - UI: Nhóm tab, avatar opens settings, quick switcher
 - APK Size: 68.81 MB (72154844 bytes)
 - APK SHA-256: DF71769ABA87FAC093A02CCFDC972065729EF2D39E6AD563182645A031566DC4
+
+## [1.6.1+11] - 2026-11-30
+- Auto refresh for all screens, UI contrast and overlap fixes, reliable audible reminders
+- APK Size: 68.87 MB (72220660 bytes)
+- APK SHA-256: B4A473CF326C8BB19913273B783F3BDEC74054819DC61E324EC4F649C60F01DB
