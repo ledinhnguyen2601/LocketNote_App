@@ -3,7 +3,6 @@
 
 [STRICT]
 # Never edit in any phase.
-lib/services/auth_service.dart
 lib/services/photo_pipeline.dart
 lib/services/imgbb_service.dart
 lib/services/connectivity_service.dart
@@ -25,6 +24,7 @@ test/widget_test.dart
 
 [EXTEND-ONLY]
 # Edit only when current task lists file as ALLOWED and FROZEN_UNLOCK environment variable covers it.
+lib/services/auth_service.dart
 lib/services/sync_engine.dart
 lib/services/firestore_service.dart
 lib/services/camera_service.dart
