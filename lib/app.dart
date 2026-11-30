@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/router.dart';
@@ -133,6 +134,18 @@ class _LocketNoteAppState extends ConsumerState<LocketNoteApp>
       Locale('en', 'US'),
     ];
 
+    Widget wrapWithStatusBarStyle(BuildContext context, Widget? child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final overlayStyle = (isDark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent);
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: child ?? const SizedBox.shrink(),
+      );
+    }
+
     if (widget.firebaseInitError != null) {
       return MaterialApp(
         title: 'Locket Note',
@@ -143,6 +156,7 @@ class _LocketNoteAppState extends ConsumerState<LocketNoteApp>
         locale: const Locale('vi', 'VN'),
         localizationsDelegates: localizationsDelegates,
         supportedLocales: supportedLocales,
+        builder: wrapWithStatusBarStyle,
         home: FirebaseInitErrorScreen(
           error: widget.firebaseInitError!,
         ),
@@ -160,6 +174,7 @@ class _LocketNoteAppState extends ConsumerState<LocketNoteApp>
       locale: const Locale('vi', 'VN'),
       localizationsDelegates: localizationsDelegates,
       supportedLocales: supportedLocales,
+      builder: wrapWithStatusBarStyle,
       routerConfig: router,
     );
   }

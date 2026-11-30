@@ -6,11 +6,13 @@ import '../data/expense_providers.dart';
 import '../data/expense_repository.dart';
 import '../data/ledger_queries.dart';
 import '../data/local_db.dart';
+import '../data/settings_store.dart';
 import '../models/activity_log.dart';
 import '../models/expense.dart';
 import '../models/ledger.dart';
 import '../services/auth_service.dart';
 import '../services/ledger_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_colors.dart';
 import '../theme/glass_theme.dart';
 import '../theme/text_styles.dart';
@@ -160,27 +162,49 @@ class LedgersScreen extends ConsumerWidget {
     final hasOnlyPersonal = sharedLedgers.isEmpty;
 
     final totalPendingOwner = totalPendingOwnerAsync.value ?? 0;
-    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
+    // R3 c: Bottom padding = floating tab bar height (88) + safe area + 16
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 16.0;
 
     return Scaffold(
       extendBody: true,
       body: GradientBackground(
         child: SafeArea(
           bottom: false,
-          child: ListView(
-            key: const PageStorageKey('nhom_tab_list'),
-            padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
+          child: RefreshIndicator(
+            onRefresh: () async {
+              final settings = ref.read(settingsProvider);
+              if (user != null) {
+                await ref.read(syncEngineProvider).syncNow(
+                      user: user,
+                      settings: settings,
+                      isManual: true,
+                      onSyncSuccess: (ts) {
+                        ref.read(settingsProvider.notifier).setLastSyncAt(ts);
+                      },
+                    );
+              }
+              ref.invalidate(userLedgersProvider);
+            },
+            child: ListView(
+              key: const PageStorageKey('nhom_tab_list'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
             children: [
               // Top Bar: Title "Nhóm & sổ chi tiêu" & Top-right Avatar Button (G12.2, G12.4)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Nhóm & sổ chi tiêu',
-                    style: AppTextStyles.title.copyWith(
-                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                  Expanded(
+                    child: Text(
+                      'Nhóm & sổ chi tiêu',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.title.copyWith(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   const AppAvatarButton(),
                 ],
               ),
@@ -409,6 +433,7 @@ class LedgersScreen extends ConsumerWidget {
               ],
             ],
           ),
+          ),
         ),
       ),
     );
@@ -515,7 +540,10 @@ class LedgersScreen extends ConsumerWidget {
                           ),
                         )
                       else
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
                           children: [
                             Text(
                               '${ledger.memberCount}/5 thành viên',
@@ -523,7 +551,6 @@ class LedgersScreen extends ConsumerWidget {
                                 color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
                               ),
                             ),
-                            const SizedBox(width: 6),
                             Container(
                               width: 3,
                               height: 3,
@@ -532,7 +559,6 @@ class LedgersScreen extends ConsumerWidget {
                                 shape: BoxShape.circle,
                               ),
                             ),
-                            const SizedBox(width: 6),
                             Text(
                               roleName,
                               style: AppTextStyles.caption.copyWith(
@@ -576,50 +602,57 @@ class LedgersScreen extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Chi tiêu tháng này',
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 11,
-                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    monthTotalAsync.when(
-                      data: (tot) => Text(
-                        MoneyFormat.format(tot),
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Chi tiêu tháng này',
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11,
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
                         ),
                       ),
-                      loading: () => const Text('...', style: TextStyle(fontSize: 12)),
-                      error: (_, _) => const Text('0 ₫', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      monthTotalAsync.when(
+                        data: (tot) => Text(
+                          MoneyFormat.format(tot),
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          ),
+                        ),
+                        loading: () => const Text('...', style: TextStyle(fontSize: 12)),
+                        error: (_, _) => const Text('0 ₫', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'Hoạt động gần nhất',
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 11,
-                        color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Hoạt động gần nhất',
+                        textAlign: TextAlign.end,
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11,
+                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      lastActivityStr,
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                      const SizedBox(height: 2),
+                      Text(
+                        lastActivityStr,
+                        textAlign: TextAlign.end,
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),

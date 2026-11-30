@@ -48,12 +48,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String _lastSyncError = 'Không có lỗi';
   String _lastAuthError = 'Không có lỗi';
   bool _firebaseConnected = false;
+  DateTime? _nextReminderTime;
 
   @override
   void initState() {
     super.initState();
     _loadAppInfo();
     _loadDiagnostics();
+    _refreshNextReminderTime();
+  }
+
+  Future<void> _refreshNextReminderTime() async {
+    final nextTime = await NotificationService.instance.getNextDailyReminderTime();
+    if (mounted) {
+      setState(() => _nextReminderTime = nextTime);
+    }
   }
 
   Future<void> _loadAppInfo() async {
@@ -424,6 +433,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           minute: tempTime.minute,
                           hasExpenseToday: todayExp.isNotEmpty,
                         );
+                        await _refreshNextReminderTime();
                         if (context.mounted) {
                           AppToast.showSuccess(context, 'Đã cập nhật giờ nhắc nhở');
                         }
@@ -665,7 +675,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
                                 children: [
                                   Text(
                                     'Sổ chi tiêu của tôi',
@@ -674,8 +687,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                                     ),
                                   ),
-                                  if (pendingDeleteCount > 0) ...[
-                                    const SizedBox(width: 8),
+                                  if (pendingDeleteCount > 0)
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                       decoration: BoxDecoration(
@@ -691,7 +703,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         ),
                                       ),
                                     ),
-                                  ],
                                 ],
                               ),
                               const SizedBox(height: 2),
@@ -949,6 +960,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           }
                         }
                         ref.read(settingsProvider.notifier).setNotificationsEnabled(val);
+                        if (val) {
+                          if (settings.dailyReminderEnabled) {
+                            final todayExp = await ref.read(expenseRepositoryProvider).getExpensesForToday();
+                            await NotificationService.instance.scheduleDailyReminder(
+                              hour: settings.dailyReminderHour,
+                              minute: settings.dailyReminderMinute,
+                              hasExpenseToday: todayExp.isNotEmpty,
+                            );
+                          }
+                          if (settings.monthEndReminderEnabled) {
+                            await NotificationService.instance.scheduleMonthEndReminder();
+                          }
+                        } else {
+                          await NotificationService.instance.cancelDailyReminder();
+                        }
+                        await _refreshNextReminderTime();
                       },
                     ),
                   ),
@@ -971,11 +998,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ),
                         value: settings.dailyReminderEnabled,
-                        onChanged: (val) {
+                        onChanged: (val) async {
                           ref.read(settingsProvider.notifier).setDailyReminderEnabled(val);
                           if (!val) {
-                            NotificationService.instance.cancelDailyReminder();
+                            await NotificationService.instance.cancelDailyReminder();
+                          } else {
+                            final todayExp = await ref.read(expenseRepositoryProvider).getExpensesForToday();
+                            await NotificationService.instance.scheduleDailyReminder(
+                              hour: settings.dailyReminderHour,
+                              minute: settings.dailyReminderMinute,
+                              hasExpenseToday: todayExp.isNotEmpty,
+                            );
                           }
+                          await _refreshNextReminderTime();
                         },
                       ),
                     ),
@@ -1104,6 +1139,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                     const Divider(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        _nextReminderTime != null
+                            ? 'Thông báo kế tiếp: ${AppDateFormat.formatDateTime(_nextReminderTime!.toUtc().millisecondsSinceEpoch)}'
+                            : 'Thông báo kế tiếp: Chưa có lịch hẹn',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    SecondaryButton(
+                      label: 'Gửi thông báo thử ngay',
+                      icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                      onPressed: () async {
+                        try {
+                          await NotificationService.instance.showTestNotificationNow();
+                          if (context.mounted) {
+                            AppToast.showSuccess(context, 'Đã gửi thông báo thử');
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            AppToast.showError(context, 'Không thể gửi thông báo: $e');
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    SecondaryButton(
+                      label: 'Hẹn thử sau 1 phút',
+                      icon: const Icon(Icons.schedule_rounded, size: 18),
+                      onPressed: () async {
+                        try {
+                          await NotificationService.instance.scheduleTestInOneMinute();
+                          if (context.mounted) {
+                            AppToast.showSuccess(context, 'Đã hẹn thông báo sau 1 phút');
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            AppToast.showError(context, 'Không thể hẹn thông báo: $e');
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(

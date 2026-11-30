@@ -268,6 +268,7 @@ class LedgerQueries {
 /// Drives the red badge on the Nhóm tab.
 final totalOwnerPendingDeleteRequestsProvider = FutureProvider.autoDispose<int>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final user = ref.watch(authStateProvider).value;
   if (user == null) return 0;
   return LedgerQueries.countOwnerPendingDeleteRequests(user.uid);
@@ -276,12 +277,14 @@ final totalOwnerPendingDeleteRequestsProvider = FutureProvider.autoDispose<int>(
 /// Reactive provider for this month's total spending of a specific ledger.
 final ledgerMonthTotalProvider = FutureProvider.autoDispose.family<int, String>((ref, ledgerId) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   return LedgerQueries.getLedgerMonthTotal(ledgerId: ledgerId);
 });
 
 /// Reactive provider for member spending ("Ai chi bao nhiêu") of a specific ledger.
 final ledgerMemberSpendingProvider = FutureProvider.autoDispose.family<List<MemberSpending>, String>((ref, ledgerId) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final userLedgers = ref.watch(userLedgersProvider).value ?? [];
   final ledger = userLedgers.where((l) => l.id == ledgerId).firstOrNull;
   return LedgerQueries.getLedgerMemberSpending(ledgerId: ledgerId, ledger: ledger);
@@ -290,12 +293,14 @@ final ledgerMemberSpendingProvider = FutureProvider.autoDispose.family<List<Memb
 /// Reactive provider for pending delete requests in a specific ledger.
 final ledgerPendingRequestsProvider = FutureProvider.autoDispose.family<List<Expense>, String>((ref, ledgerId) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   return LedgerQueries.getPendingRequestsForLedger(ledgerId);
 });
 
 /// Reactive provider for all pending delete requests across all ledgers owned by the current user.
 final allOwnerPendingRequestsProvider = FutureProvider.autoDispose<List<Expense>>((ref) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   final user = ref.watch(authStateProvider).value;
   if (user == null) return [];
   return LedgerQueries.getAllPendingRequestsForOwner(user.uid);
@@ -304,12 +309,14 @@ final allOwnerPendingRequestsProvider = FutureProvider.autoDispose<List<Expense>
 /// Reactive provider resolving the last activity time for a ledger.
 final ledgerLastActivityTimeProvider = FutureProvider.autoDispose.family<int?, String>((ref, ledgerId) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   return LedgerQueries.getLedgerLastActivityTime(ledgerId);
 });
 
 /// Reactive provider for activity logs of a specific ledger.
 final ledgerActivityLogsProvider = FutureProvider.autoDispose.family<List<ActivityLog>, String>((ref, ledgerId) async {
   ref.watch(expenseUpdateSignalProvider);
+  ref.watch(ledgerUpdateSignalProvider);
   return LedgerQueries.getActivityLogs(ledgerId);
 });
 

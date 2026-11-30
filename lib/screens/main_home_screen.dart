@@ -114,9 +114,9 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // App resume sync trigger (Task T3) & re-schedule notifications (Task B3)
+    // App resume sync trigger (Task T3, R2) & re-schedule notifications (Task B3, R4)
     if (state == AppLifecycleState.resumed) {
-      _triggerAutoSync();
+      _triggerAutoSyncIfStale();
       _scheduleNotifications();
       final activeId = ref.read(activeLedgerIdProvider);
       if (activeId.isNotEmpty && !activeId.startsWith('personal_')) {
@@ -129,7 +129,10 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
 
   Future<void> _scheduleNotifications() async {
     final settings = ref.read(settingsProvider);
-    if (!settings.notificationsEnabled) return;
+    if (!settings.notificationsEnabled) {
+      await NotificationService.instance.cancelDailyReminder();
+      return;
+    }
 
     if (settings.dailyReminderEnabled) {
       try {
@@ -143,6 +146,8 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
       } catch (e) {
         debugPrint('[NOTIFICATION] scheduleDailyReminder error: $e');
       }
+    } else {
+      await NotificationService.instance.cancelDailyReminder();
     }
 
     if (settings.monthEndReminderEnabled) {
@@ -151,6 +156,15 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
       } catch (e) {
         debugPrint('[NOTIFICATION] scheduleMonthEndReminder error: $e');
       }
+    }
+  }
+
+  void _triggerAutoSyncIfStale() {
+    final settings = ref.read(settingsProvider);
+    final lastSyncAt = settings.lastSyncAt;
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    if (lastSyncAt == null || (nowMs - lastSyncAt) > 60000) {
+      _triggerAutoSync();
     }
   }
 
@@ -232,6 +246,7 @@ class _MainHomeScreenState extends ConsumerState<MainHomeScreen> with WidgetsBin
                     onTabSelected: (index) {
                       ref.read(homeTabIndexProvider.notifier).setIndex(index);
                       setState(() => _currentIndex = index);
+                      _triggerAutoSyncIfStale();
                     },
                     onCameraTap: () => context.push('/camera'),
                   ),

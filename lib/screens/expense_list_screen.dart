@@ -80,12 +80,14 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     }
   }
 
-  Future<void> _loadInitialData() async {
-    setState(() {
-      _isLoading = true;
-      _expenses.clear();
-      _hasMore = true;
-    });
+  Future<void> _loadInitialData({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _isLoading = true;
+        _expenses.clear();
+        _hasMore = true;
+      });
+    }
 
     try {
       final repo = ref.read(expenseRepositoryProvider);
@@ -176,7 +178,13 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen(expenseUpdateSignalProvider, (_, _) {
-      if (mounted) _loadInitialData();
+      if (mounted) _loadInitialData(showLoading: false);
+    });
+    ref.listen(ledgerUpdateSignalProvider, (_, _) {
+      if (mounted) _loadInitialData(showLoading: false);
+    });
+    ref.listen(activeLedgerIdProvider, (prev, next) {
+      if (mounted && prev != next) _loadInitialData();
     });
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.watch(authStateProvider);
@@ -189,8 +197,8 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     final budget = settings.monthlyBudgetVnd;
     final budgetProgress = budget > 0 ? (_monthTotalVnd / budget).clamp(0.0, 1.0) : 0.0;
     final budgetPercentInt = budget > 0 ? ((_monthTotalVnd / budget) * 100).toInt() : 0;
-    // T6 b: Bottom padding equals tab bar height (88) + safe area + margin
-    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 24.0;
+    // R3 c: Bottom padding = floating tab bar height (88) + safe area + 16
+    final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 16.0;
 
     Color progressColor;
     if (budget > 0 && _monthTotalVnd >= budget) {
@@ -211,6 +219,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
           onRefresh: _onRefresh,
           child: CustomScrollView(
             controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             key: const PageStorageKey('expense_list_scroll_key'),
             slivers: [
               // Offline banner if offline
@@ -234,41 +243,39 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${_getGreeting()}, $userName!',
-                              style: AppTextStyles.title.copyWith(
-                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Ghi lại từng chi tiêu nhỏ mỗi ngày',
-                              style: AppTextStyles.caption.copyWith(
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        '${_getGreeting()}, $userName!',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.title.copyWith(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                         ),
                       ),
-                      MonthPicker(
-                        selectedMonth: _selectedDate,
-                        onMonthChanged: (newDate) {
-                          setState(() => _selectedDate = newDate);
-                          _loadInitialData();
-                        },
+                      const SizedBox(height: 4),
+                      Text(
+                        'Ghi lại từng chi tiêu nhỏ mỗi ngày',
+                        style: AppTextStyles.caption.copyWith(
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: MonthPicker(
+                            selectedMonth: _selectedDate,
+                            onMonthChanged: (newDate) {
+                              setState(() => _selectedDate = newDate);
+                              _loadInitialData();
+                            },
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
 
               // Glass summary card "Chi tiêu tháng MM" with budget progress
               SliverToBoxAdapter(
@@ -411,13 +418,16 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               else if (_expenses.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: EmptyState(
-                    title: 'Chưa có khoản chi nào',
-                    subtitle: _searchQuery.isNotEmpty || _selectedCategory != 'Tất cả'
-                        ? 'Không tìm thấy chi tiêu phù hợp với bộ lọc.'
-                        : 'Bấm nút chụp bên dưới để ghi lại khoản chi đầu tiên.',
-                    actionLabel: 'Chụp món đồ đầu tiên',
-                    onAction: () => context.push('/camera'),
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: bottomPadding),
+                    child: EmptyState(
+                      title: 'Chưa có khoản chi nào',
+                      subtitle: _searchQuery.isNotEmpty || _selectedCategory != 'Tất cả'
+                          ? 'Không tìm thấy chi tiêu phù hợp với bộ lọc.'
+                          : 'Bấm nút chụp bên dưới để ghi lại khoản chi đầu tiên.',
+                      actionLabel: 'Chụp món đồ đầu tiên',
+                      onAction: () => context.push('/camera'),
+                    ),
                   ),
                 )
               else

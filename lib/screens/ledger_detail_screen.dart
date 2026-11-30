@@ -212,14 +212,22 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
     }
 
     final title = ledger?.name ?? (widget.ledgerId.startsWith('personal_') ? 'Sổ cá nhân' : 'Chi tiết sổ');
+    final primaryText = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+    final secondaryText = isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final headerBg = isDark ? AppColors.darkBgBase : AppColors.lightBgBase;
 
     return Scaffold(
+      backgroundColor: headerBg,
       extendBodyBehindAppBar: false,
       appBar: AppBar(
+        backgroundColor: headerBg,
+        foregroundColor: primaryText,
+        iconTheme: IconThemeData(color: primaryText),
+        elevation: 0,
         leading: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           child: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            icon: Icon(Icons.arrow_back_ios_new_rounded, color: primaryText),
             tooltip: 'Quay lại',
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -229,7 +237,10 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
           children: [
             Text(
               title,
-              style: AppTextStyles.heading.copyWith(fontWeight: FontWeight.bold),
+              style: AppTextStyles.heading.copyWith(
+                fontWeight: FontWeight.bold,
+                color: primaryText,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -238,19 +249,18 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
                 '${ledger.memberCount}/5 thành viên · ${isOwner ? "Trưởng sổ" : "Thành viên"}',
                 style: AppTextStyles.caption.copyWith(
                   fontSize: 12,
-                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                  color: secondaryText,
                 ),
               ),
           ],
         ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           labelColor: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-          unselectedLabelColor: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+          unselectedLabelColor: secondaryText,
           indicatorColor: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+          dividerColor: Colors.transparent,
           indicatorWeight: 3,
           tabs: [
             const Tab(text: 'Tổng quan'),
@@ -290,9 +300,12 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
     final memberSpendingAsync = ref.watch(ledgerMemberSpendingProvider(ledger.id));
     final currentMonthStr = AppDateFormat.formatMonthYear(DateTime.now());
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () => _handleForcePull(ledger),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
         // Month total card
         GlassCard(
           padding: const EdgeInsets.all(22),
@@ -403,30 +416,37 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 16,
-                                  backgroundColor: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.2),
-                                  child: Text(
-                                    m.name.isNotEmpty ? m.name[0].toUpperCase() : 'U',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                                      fontSize: 13,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.2),
+                                    child: Text(
+                                      m.name.isNotEmpty ? m.name[0].toUpperCase() : 'U',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                                        fontSize: 13,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  m.name,
-                                  style: AppTextStyles.bodyMedium.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      m.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.bodyMedium.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               MoneyFormat.format(m.totalVnd),
                               style: AppTextStyles.bodyMedium.copyWith(
@@ -472,7 +492,8 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
           loading: () => const Center(child: CircularProgressIndicator.adaptive()),
           error: (e, _) => Text('Lỗi tải số liệu: $e'),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -492,9 +513,12 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
 
     final members = ledger.members.entries.toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () => _handleForcePull(ledger),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -728,7 +752,8 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
             label: const Text('Rời sổ', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
-      ],
+        ],
+      ),
     );
   }
 
@@ -756,21 +781,31 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
             : allRequests.where((r) => r.deleteRequest?.byUid == user?.uid).toList();
 
         if (requests.isEmpty) {
-          return Center(
-            child: EmptyState(
-              icon: Icons.check_circle_outline_rounded,
-              title: 'Không có yêu cầu xóa',
-              subtitle: isOwner
-                  ? 'Tất cả các khoản chi trong sổ này đều ổn định.'
-                  : 'Bạn không có yêu cầu xóa khoản chi nào đang chờ duyệt.',
+          return RefreshIndicator(
+            onRefresh: () => _handleForcePull(ledger),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 48, 20, 32),
+              children: [
+                EmptyState(
+                  icon: Icons.check_circle_outline_rounded,
+                  title: 'Không có yêu cầu xóa',
+                  subtitle: isOwner
+                      ? 'Tất cả các khoản chi trong sổ này đều ổn định.'
+                      : 'Bạn không có yêu cầu xóa khoản chi nào đang chờ duyệt.',
+                ),
+              ],
             ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          itemCount: requests.length,
-          itemBuilder: (ctx, index) {
+        return RefreshIndicator(
+          onRefresh: () => _handleForcePull(ledger),
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            itemCount: requests.length,
+            itemBuilder: (ctx, index) {
             final exp = requests[index];
             final reqTime = exp.deleteRequest?.at != null
                 ? AppDateFormat.formatDateTime(exp.deleteRequest!.at.millisecondsSinceEpoch)
@@ -882,6 +917,7 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
               ),
             );
           },
+        ),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator.adaptive()),
@@ -1070,22 +1106,30 @@ class _LedgerDetailScreenState extends ConsumerState<LedgerDetailScreen> with Ti
             const Divider(height: 1),
 
             Expanded(
-              child: logs.isEmpty
-                  ? Center(
-                      child: EmptyState(
-                        icon: Icons.history_rounded,
-                        title: 'Chưa có nhật ký hoạt động',
-                        subtitle: 'Mọi thao tác thêm, sửa, xóa, thành viên sẽ được ghi nhận tại đây.',
+              child: RefreshIndicator(
+                onRefresh: () => _handleForcePull(ledger),
+                child: logs.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 48, 16, 32),
+                        children: const [
+                          EmptyState(
+                            icon: Icons.history_rounded,
+                            title: 'Chưa có nhật ký hoạt động',
+                            subtitle: 'Mọi thao tác thêm, sửa, xóa, thành viên sẽ được ghi nhận tại đây.',
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                        itemCount: logs.length,
+                        itemBuilder: (ctx, index) {
+                          final log = logs[index];
+                          return _buildLogItem(log, isDark);
+                        },
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                      itemCount: logs.length,
-                      itemBuilder: (ctx, index) {
-                        final log = logs[index];
-                        return _buildLogItem(log, isDark);
-                      },
-                    ),
+              ),
             ),
           ],
         );
