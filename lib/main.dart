@@ -1,7 +1,11 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import 'app.dart';
+import 'firebase_options.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 
@@ -9,13 +13,24 @@ String? firebaseInitError;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await NotificationService.instance.initialize();
-  } catch (e) {
-    debugPrint('NotificationService.initialize error: $e');
+  if (kIsWeb) {
+    databaseFactory = databaseFactoryFfiWeb;
+  }
+  if (!kIsWeb) {
+    try {
+      await NotificationService.instance.initialize();
+    } catch (e) {
+      debugPrint('NotificationService.initialize error: $e');
+    }
   }
   try {
-    await Firebase.initializeApp();
+    if (kIsWeb) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } else {
+      await Firebase.initializeApp();
+    }
     try {
       await AuthService.ensureGoogleSignInInitialized();
     } catch (e) {

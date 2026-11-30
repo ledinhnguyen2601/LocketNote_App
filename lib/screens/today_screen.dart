@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +22,9 @@ import '../widgets/ledger_switcher_chip.dart';
 import '../widgets/sync_badge.dart';
 
 class TodayScreen extends ConsumerStatefulWidget {
-  const TodayScreen({super.key});
+  final bool? isWebOverride;
+
+  const TodayScreen({super.key, this.isWebOverride});
 
   @override
   ConsumerState<TodayScreen> createState() => _TodayScreenState();
@@ -91,7 +94,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final pendingOrdersCount = ref.watch(pendingOrdersCountProvider).value ?? 0;
+    final isWeb = widget.isWebOverride ?? kIsWeb;
+    final pendingOrdersCount = isWeb ? 0 : (ref.watch(pendingOrdersCountProvider).value ?? 0);
     final todayFormatted = AppDateFormat.formatDate(DateTime.now().toUtc().millisecondsSinceEpoch);
     // R3 c: Bottom padding = floating tab bar height (88) + safe area + 16
     final bottomPadding = 88.0 + MediaQuery.of(context).padding.bottom + 16.0;
@@ -162,146 +166,148 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Tiện ích Section (Phase D: Quét tính số, Phase E: Quét QR hàng)
-                Text(
-                  'Tiện ích',
-                  style: AppTextStyles.captionMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                GlassCard(
-                  borderRadius: 16,
-                  onTap: () => context.push('/meters'),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.speed_rounded,
-                            color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Quét tính số',
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Điện, nước & hóa đơn',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 14,
-                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
-                        ),
-                      ],
+                if (!isWeb) ...[
+                  // Tiện ích Section (Phase D: Quét tính số, Phase E: Quét QR hàng)
+                  Text(
+                    'Tiện ích',
+                    style: AppTextStyles.captionMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                // Tile 2: Quét QR hàng (Phase E: P1)
-                GlassCard(
-                  borderRadius: 16,
-                  onTap: () => context.push('/parcel'),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.deepOrange.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
+                  const SizedBox(height: 8),
+                  GlassCard(
+                    borderRadius: 16,
+                    onTap: () => context.push('/meters'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: (isDark ? AppColors.darkAccent : AppColors.lightAccent).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.speed_rounded,
+                              color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                              size: 22,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.qr_code_scanner_rounded,
-                            color: Colors.deepOrange,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                runSpacing: 4,
-                                children: [
-                                  Text(
-                                    'Quét QR hàng',
-                                    style: AppTextStyles.bodyMedium.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                                    ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Quét tính số',
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                                   ),
-                                  if (pendingOrdersCount > 0)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.orange.withValues(alpha: 0.2),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Điện, nước & hóa đơn',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 14,
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // Tile 2: Quét QR hàng (Phase E: P1)
+                  GlassCard(
+                    borderRadius: 16,
+                    onTap: () => context.push('/parcel'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.deepOrange.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.qr_code_scanner_rounded,
+                              color: Colors.deepOrange,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: [
+                                    Text(
+                                      'Quét QR hàng',
+                                      style: AppTextStyles.bodyMedium.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                                       ),
-                                      child: Text(
-                                        '$pendingOrdersCount đơn đang chờ',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.orange,
+                                    ),
+                                    if (pendingOrdersCount > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.orange.withValues(alpha: 0.2),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+                                        ),
+                                        child: Text(
+                                          '$pendingOrdersCount đơn đang chờ',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.orange,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                pendingOrdersCount > 0
-                                    ? 'Sẵn sàng đối chiếu khi nhận bưu kiện'
-                                    : 'Kiểm tra bưu kiện & tránh lừa đảo COD',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                  ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Text(
+                                  pendingOrdersCount > 0
+                                      ? 'Sẵn sàng đối chiếu khi nhận bưu kiện'
+                                      : 'Kiểm tra bưu kiện & tránh lừa đảo COD',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 14,
-                          color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
-                        ),
-                      ],
+                          Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 14,
+                            color: isDark ? AppColors.darkTextTertiary : AppColors.lightTextTertiary,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 24),
+                  const SizedBox(height: 24),
+                ],
 
                 if (_isLoading)
                   const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))

@@ -64,6 +64,7 @@ dependencies:
   google_mlkit_text_recognition: ^1.0.3
   google_mlkit_barcode_scanning: ^1.0.3
   image_picker: ^1.1.2
+  sqflite_common_ffi_web: ^1.2.2
 
 dev_dependencies:
   flutter_test:

@@ -1,11 +1,11 @@
 {
-    "name": "locket_note",
-    "short_name": "locket_note",
+    "name": "Locket Note",
+    "short_name": "Locket Note",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#EAF4FF",
+    "theme_color": "#EAF4FF",
+    "description": "Ghi lại từng chi tiêu nhỏ mỗi ngày cùng gia đình và bạn bè.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

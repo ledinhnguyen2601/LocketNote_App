@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../data/expense_providers.dart';
 import '../services/camera_service.dart';
@@ -36,6 +38,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _updateClock();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) => _updateClock());
+
+    if (kIsWeb) {
+      _isLoading = false;
+      return;
+    }
 
     // Task B2 a: Start location request immediately when camera screen opens
     LocationService.startLocationFix(onUpdate: (loc) {
@@ -180,8 +187,105 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     }
   }
 
+  Future<void> _pickWebImage(ImageSource source) async {
+    if (_isTakingPicture) return;
+    setState(() => _isTakingPicture = true);
+    final takenAt = DateTime.now().toUtc().millisecondsSinceEpoch;
+    try {
+      final picker = ImagePicker();
+      final xFile = await picker.pickImage(source: source, imageQuality: 85);
+      if (xFile != null && mounted) {
+        context.push('/add-expense', extra: {
+          'rawImagePath': xFile.path,
+          'takenAt': takenAt,
+          'lat': _locationData.lat,
+          'lng': _locationData.lng,
+          'address': _locationData.address,
+        });
+      }
+    } catch (e) {
+      debugPrint('Web image pick error: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isTakingPicture = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final activeLedger = ref.watch(activeLedgerProvider).value;
+      final ledgerLabel = (activeLedger?.name.isNotEmpty ?? false)
+          ? activeLedger!.name
+          : ((activeLedger?.isShared ?? false) ? 'Sổ nhóm' : 'Sổ cá nhân');
+
+      return Scaffold(
+        backgroundColor: isDark ? AppColors.darkBgBase : AppColors.lightBgBase,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => context.pop(),
+          ),
+          title: Text(
+            'Chụp / Chọn ảnh chi tiêu',
+            style: AppTextStyles.heading.copyWith(
+              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+            ),
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.add_a_photo_rounded,
+                    size: 64,
+                    color: isDark ? AppColors.darkAccent : AppColors.lightAccent,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Ghi vào: $ledgerLabel',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Chọn ảnh hóa đơn hoặc chụp trực tiếp từ trình duyệt.',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.body.copyWith(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  PrimaryButton(
+                    label: 'Chọn ảnh từ thiết bị',
+                    icon: const Icon(Icons.photo_library_outlined, color: Colors.white, size: 18),
+                    isLoading: _isTakingPicture,
+                    onPressed: () => _pickWebImage(ImageSource.gallery),
+                  ),
+                  const SizedBox(height: 12),
+                  SecondaryButton(
+                    label: 'Chụp từ camera trình duyệt',
+                    onPressed: () => _pickWebImage(ImageSource.camera),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     if (_cameraPermissionDenied) {
       return Scaffold(
         backgroundColor: Colors.black,

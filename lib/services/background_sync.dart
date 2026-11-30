@@ -33,6 +33,7 @@ void callbackDispatcher() {
 class BackgroundSync {
   /// Initializes Workmanager for periodic background sync (Part 3.5 & 5.6).
   static Future<void> initialize() async {
+    if (kIsWeb) return;
     try {
       await Workmanager().initialize(callbackDispatcher);
 

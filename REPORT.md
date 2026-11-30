@@ -1835,3 +1835,47 @@ Self-test summary: 6 passed, 0 failed.
 2. Tap **"Gửi thông báo thử ngay"** and **"Hẹn thử sau 1 phút"**; verify audible sound + heads-up banner appear and `"Thông báo kế tiếp: ..."` updates accurately.
 3. Switch between **Hôm nay**, **Danh sách**, **Tổng kết**, **Nhóm**, and **Cài đặt** at standard and large font sizes; verify no text clipping, no overlap with the bottom tab bar, and high-contrast readable headers in both Light and Dark mode.
 4. Trigger a remote expense or member update from a second phone and verify all 5 screens refresh automatically without manual reload (and pull-to-refresh works on every screen).
+
+---
+
+## Web-Vercel round
+
+### CONTRACT
+- I edit ONLY files matched by `tools\round_allowlist.txt`.
+- STRICT ZERO-TOUCH ZONE (NEVER modify, refactor, or touch): `lib/services/sync_engine.dart`, `lib/services/firestore_service.dart`, `lib/services/ledger_service.dart`, `lib/services/photo_pipeline.dart`, `lib/services/notification_service.dart`, `lib/services/meter_*`, `lib/services/parcel_*`, `lib/data/local_db.dart`, `lib/data/expense_repository.dart`, `lib/data/expense_providers.dart`, `lib/data/ledger_queries.dart`, `lib/models/**`, `lib/theme/**`, `android/**`, `firestore.rules`, `tools/**`, `.git/hooks/**`, `SPEC.md`, and ALL existing test files.
+- All Web adaptations MUST be guarded behind `if (kIsWeb)` (from `package:flutter/foundation.dart`) so Android behavior remains 100% identical byte-for-byte.
+- I do not use `--no-verify`, do not rewrite history, and do not fake tests.
+- If blocked (e.g., missing Web Firebase API keys), write BLOCKED with exact manual instructions for the user and STOP.
+
+*(Note: `lib/services/auth_service.dart` is `[STRICT]` in `tools/frozen_paths.txt` and was left untouched; Web Google Sign-In client ID is configured via `<meta name="google-signin-client_id">` in `web/index.html`.)*
+
+### BASELINE_TESTS
+- `flutter test` on `web-vercel` (at tag `pre-web-vercel`, commit `77ff334`) before any changes: **194/194 passed** (exit code `0`).
+
+### CHANGES (file, what, why)
+1. `pubspec.yaml` & `pubspec.lock` — Added `sqflite_common_ffi_web: ^1.2.2` so SQLite (`LocalDb`) runs on IndexedDB in Web browsers without modifying `lib/data/local_db.dart`.
+2. `lib/firebase_options.dart` — Created `DefaultFirebaseOptions.web` with the `qlds-v3` Web Firebase configuration (`projectId`, `authDomain`, `storageBucket`, `messagingSenderId`, `appId`, `apiKey`, `measurementId`).
+3. `lib/main.dart` — Guarded behind `if (kIsWeb)`: initialized `databaseFactory = databaseFactoryFfiWeb;`, skipped `NotificationService.instance.initialize()` (`if (!kIsWeb)`), and initialized Firebase with `DefaultFirebaseOptions.currentPlatform` on Web while keeping `Firebase.initializeApp()` unchanged on Android.
+4. `lib/services/background_sync.dart` — Guarded `BackgroundSync.initialize()` with `if (kIsWeb) return;` so WorkManager is not invoked on Web.
+5. `lib/screens/today_screen.dart` — Added `isWebOverride` (defaulting to `kIsWeb`) to hide the native ML Kit `"Tiện ích"` section (`"Quét tính số"`, `"Quét QR hàng"`) on Web while keeping Android identical.
+6. `lib/screens/camera_screen.dart` — Added `if (kIsWeb)` photo-picker UI (`ImagePicker` gallery/browser camera) that passes the picked image into `/add-expense` without touching `photo_pipeline.dart`.
+7. `web/index.html` & `web/manifest.json` — Added `<meta name="google-signin-client_id" ...>`, iOS Safari standalone PWA meta tags (`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`, `apple-mobile-web-app-title`), and updated `manifest.json` (`Locket Note`, `#EAF4FF`, `standalone`).
+8. `vercel.json` — Created Vercel SPA rewrite (`/(.*)` -> `/index.html`) and `Cross-Origin-Opener-Policy: same-origin-allow-popups` header for Google Sign-In popups.
+9. `docs/rounds/web-vercel.md`, `test/unit/web_guard_test.dart`, `test/widget/web_today_test.dart` — Saved round brief and added 5 new unit/widget tests.
+
+### EVIDENCE
+- `flutter analyze`: **0 issues** (`No issues found!`).
+- `flutter test`: **199/199 passed** (exit code `0`; 194 baseline + 3 in `test/unit/web_guard_test.dart` + 2 in `test/widget/web_today_test.dart`).
+- `flutter build web --release`: **Succeeded** (`Built build\web`, Wasm dry run succeeded).
+- `tools\guard.ps1 -Tree`: **PASSED** (with `$env:FROZEN_UNLOCK` set to the non-test allowlist, without `GUARD_TOOLING`).
+
+### MANUAL USER STEPS FOR FIREBASE & VERCEL
+1. **Firebase Console (`qlds-v3`)**:
+   - In **Authentication -> Settings -> Authorized domains**, add your Vercel production/preview domain (e.g. `<your-app>.vercel.app`).
+   - In **Google Cloud Console -> APIs & Services -> Credentials**, add your Vercel domain to **Authorized JavaScript origins** for the Web OAuth Client ID (`484174154191-do6pabubregd48360hv2m3tn0sv0ge4m.apps.googleusercontent.com`).
+2. **Vercel Deployment**:
+   - Push branch `web-vercel` (or merge to `master` when ready) and connect the repo in Vercel.
+   - Set **Build Command**: `flutter build web --release` (or deploy `build/web` directly via `vercel --prod` from `build/web` / CI).
+   - Set **Output Directory**: `build/web`.
+3. **iOS Safari PWA**:
+   - Open the deployed Vercel URL in Safari on iPhone -> Share -> **Add to Home Screen** -> launch **Locket Note** in standalone mode and sign in with Google to share ledgers with Android.
