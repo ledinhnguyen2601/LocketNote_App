@@ -43,6 +43,17 @@ class AuthService {
     if (_initFuture != null) return _initFuture;
 
     _initFuture = () async {
+      if (kIsWeb) {
+        try {
+          if (Firebase.apps.isNotEmpty) {
+            await FirebaseAuth.instance.getRedirectResult();
+          }
+        } catch (e) {
+          debugPrint('Firebase Web getRedirectResult warning: $e');
+        }
+        _isGoogleSignInInitialized = true;
+        return;
+      }
       final serverClientId = AppSecrets.googleServerClientId.trim();
       if (!AppSecrets.hasGoogleServerClientId) {
         debugPrint('Google Sign-In initialization skipped: googleServerClientId is empty.');
@@ -135,6 +146,42 @@ class AuthService {
       throw Exception(err);
     }
 
+    if (kIsWeb) {
+      try {
+        final provider = GoogleAuthProvider();
+        UserCredential userCredential;
+        try {
+          userCredential = await auth.signInWithPopup(provider);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'popup-blocked' ||
+              e.code == 'operation-not-supported-in-this-environment') {
+            await auth.signInWithRedirect(provider);
+            return null;
+          }
+          rethrow;
+        }
+        if (userCredential.user != null) {
+          final user = AppUser.fromFirebase(userCredential.user!);
+          _authStateController.add(user);
+          _lastAuthError = null;
+          return user;
+        }
+        return null;
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled-popup-request') {
+          return null;
+        }
+        _lastAuthError = 'FirebaseAuthException(code: ${e.code}, message: ${e.message})';
+        debugPrint('Firebase Web Auth Exception: $_lastAuthError');
+        rethrow;
+      } catch (e) {
+        _lastAuthError = e.toString();
+        debugPrint('Web Google Sign-in error: $_lastAuthError');
+        rethrow;
+      }
+    }
+
     try {
       await ensureGoogleSignInInitialized();
 
@@ -181,9 +228,11 @@ class AuthService {
   }
 
   Future<void> signOut() async {
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
     if (_auth != null) {
       await _auth.signOut();
     }
